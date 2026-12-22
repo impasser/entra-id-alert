@@ -208,7 +208,9 @@ def match_signin_rule(
     # Scenario evaluation
     status_obj = event.get("status") or {}
     error_code = int(status_obj.get("errorCode") or 0)
-    is_success = error_code == 0
+    ca_status = (event.get("conditionalAccessStatus") or "").strip().lower()
+    is_ca_blocked = (ca_status == "failure") or (error_code == 53003)
+    is_success = (error_code == 0) and not is_ca_blocked
 
     location_obj = event.get("location") or {}
     country = (location_obj.get("countryOrRegion") or "").strip().upper()
@@ -223,13 +225,18 @@ def match_signin_rule(
         and not is_success
         and error_code not in SESSION_REFRESH_ERROR_CODES
     ):
-        reasons.append(f"登入失敗 ({error_code})")
+        reasons.append("被條件式存取阻擋" if is_ca_blocked else f"登入失敗 ({error_code})")
     if (
         rule.get("notify_non_tw")
         and is_non_tw
-        and error_code in NON_TW_TRIGGER_ERROR_CODES
+        and (is_ca_blocked or error_code in NON_TW_TRIGGER_ERROR_CODES)
     ):
-        label = f"非台灣登入 ({country})" if is_success else f"非台灣登入被阻擋 ({country}, {error_code})"
+        if is_ca_blocked:
+            label = f"非台灣登入被條件式存取阻擋 ({country})"
+        elif is_success:
+            label = f"非台灣登入 ({country})"
+        else:
+            label = f"非台灣登入被阻擋 ({country}, {error_code})"
         reasons.append(label)
     ip_addr = (event.get("ipAddress") or "").strip()
     whitelist_raw = (rule.get("ip_whitelist") or "").strip()
@@ -251,6 +258,13 @@ def match_signin_rule(
         or event.get("appId")
         or "Unknown"
     )
+    if is_success:
+        status_text = "成功"
+    elif is_ca_blocked:
+        status_text = "被條件式存取阻擋"
+    else:
+        status_text = f"失敗: {status_obj.get('failureReason') or error_code}"
+
     return {
         "kind": "signin",
         "subtype": subtype,
@@ -260,7 +274,7 @@ def match_signin_rule(
         "ip": event.get("ipAddress") or "-",
         "location": f"{country} {city}".strip() or "-",
         "mfa_status": _extract_mfa_status(event, error_code),
-        "status": "成功" if is_success else f"失敗: {status_obj.get('failureReason') or error_code}",
+        "status": status_text,
         "reasons": reasons,
     }
 

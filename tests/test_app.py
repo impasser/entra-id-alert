@@ -172,7 +172,20 @@ def test_signin_matcher_scenarios():
     }
     res_ca = match_signin_rule(ev_nontw_ca, nontw_only_rule)
     assert res_ca is not None
-    assert "非台灣登入被阻擋 (US, 53003)" in res_ca["reasons"]
+    assert "非台灣登入被條件式存取阻擋 (US)" in res_ca["reasons"]
+    assert res_ca["status"] == "被條件式存取阻擋"
+
+    # Non-TW where errorCode is 0 but conditionalAccessStatus is "failure" MUST show blocked, not success
+    ev_nontw_ca_status_fail = {
+        **ev_match,
+        "location": {"countryOrRegion": "SG", "city": "Singapore"},
+        "conditionalAccessStatus": "failure",
+        "status": {"errorCode": 0},
+    }
+    res_ca_fail = match_signin_rule(ev_nontw_ca_status_fail, nontw_only_rule)
+    assert res_ca_fail is not None
+    assert res_ca_fail["status"] == "被條件式存取阻擋"
+    assert "非台灣登入被條件式存取阻擋 (SG)" in res_ca_fail["reasons"]
 
     ev_nontw_mfa = {
         **ev_match,
