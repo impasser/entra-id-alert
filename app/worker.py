@@ -144,9 +144,18 @@ def _format_signin_email(
         "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>狀態</th>"
         f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
     )
-    subtitle = f"您好，系統偵測到以下 <b>{len(items)} 筆</b>登入活動紀錄，請確認是否為您本人操作："
+    subtypes = {item["summary"].get("subtype", "") for item in items}
+    if subtypes == {"service_principal"}:
+        title = f"CSP 應用程式認證通知（共 {len(items)} 筆）"
+        subtitle = f"您好，系統偵測到以下 <b>{len(items)} 筆</b>應用程式 (Service Principal) 認證紀錄，請確認來源 IP 與存取是否為授權操作："
+    elif "service_principal" in subtypes:
+        title = f"CSP 登入活動通知（共 {len(items)} 筆）"
+        subtitle = f"您好，系統偵測到以下 <b>{len(items)} 筆</b>帳號與應用程式登入活動紀錄，請確認是否為授權操作："
+    else:
+        title = f"CSP 登入活動通知（共 {len(items)} 筆）"
+        subtitle = f"您好，系統偵測到以下 <b>{len(items)} 筆</b>登入活動紀錄，請確認是否為您本人操作："
     return _wrap_email_card(
-        title=f"CSP 登入活動通知（共 {len(items)} 筆）",
+        title=title,
         subtitle=subtitle,
         accent_bg="linear-gradient(135deg,#1e3a8a,#2563eb)",
         table_html=table_html,

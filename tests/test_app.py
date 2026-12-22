@@ -332,3 +332,20 @@ def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert att["content_id"] == "company-logo"
     html_with_logo = _format_signin_email("icka帳號監控", [{"summary": summary}], has_logo=True)
     assert "cid:company-logo" in html_with_logo
+
+    # Service Principal only email should not ask "是否為您本人操作"
+    sp_summary = {
+        "kind": "signin",
+        "subtype": "service_principal",
+        "time": "2026-12-22T14:53:58Z",
+        "actor": "lucas-outlook-support-mail",
+        "app": "lucas-outlook-support-mail",
+        "ip": "20.255.205.227",
+        "location": "-",
+        "mfa_status": "-",
+        "status": "成功",
+        "reasons": ["非白名單 IP (20.255.205.227)"],
+    }
+    sp_html = _format_signin_email("SP", [{"summary": sp_summary}])
+    assert "是否為您本人操作" not in sp_html
+    assert "CSP 應用程式認證通知" in sp_html
