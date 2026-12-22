@@ -267,9 +267,9 @@ class AlertWorker:
                     client_id,
                     client_secret,
                     since_iso,
-                    include_service_principal=bool(
-                        cfg["monitor_service_principal"] or cfg["monitor_non_interactive"]
-                    ),
+                    include_interactive=bool(cfg["monitor_interactive"]),
+                    include_non_interactive=bool(cfg["monitor_non_interactive"]),
+                    include_service_principal=bool(cfg["monitor_service_principal"]),
                 )
                 for ev in signins:
                     ev_id = ev.get("id")

@@ -80,22 +80,34 @@ class GraphClient:
         client_id: str,
         client_secret: str,
         since_iso: str,
-        include_service_principal: bool = True,
+        include_interactive: bool = True,
+        include_non_interactive: bool = False,
+        include_service_principal: bool = False,
     ) -> List[Dict[str, Any]]:
         token = await self.get_access_token(tenant_id, client_id, client_secret)
-        # Use beta endpoint when servicePrincipal sign-ins are needed, or v1.0 for standard
-        # v1.0 /auditLogs/signIns returns interactiveUser; beta returns signInEventTypes (interactive, nonInteractive, servicePrincipal)
-        base_url = (
-            "https://graph.microsoft.com/beta/auditLogs/signIns"
-            if include_service_principal
-            else "https://graph.microsoft.com/v1.0/auditLogs/signIns"
-        )
-        params = {
-            "$filter": f"createdDateTime ge {since_iso}",
-            "$orderby": "createdDateTime desc",
-            "$top": "200",
-        }
-        return await self._get_paged(token, base_url, params=params)
+        # Microsoft Graph /beta/auditLogs/signIns only returns interactiveUser by default
+        # unless signInEventTypes is explicitly specified in $filter.
+        event_types: List[str] = []
+        if include_interactive:
+            event_types.append("interactiveUser")
+        if include_non_interactive:
+            event_types.append("nonInteractiveUser")
+        if include_service_principal:
+            event_types.append("servicePrincipal")
+
+        if not event_types:
+            return []
+
+        results: List[Dict[str, Any]] = []
+        base_url = "https://graph.microsoft.com/beta/auditLogs/signIns"
+        for et in event_types:
+            params = {
+                "$filter": f"createdDateTime ge {since_iso} and signInEventTypes/any(t: t eq '{et}')",
+                "$orderby": "createdDateTime desc",
+                "$top": "200",
+            }
+            results.extend(await self._get_paged(token, base_url, params=params))
+        return results
 
     async def fetch_directory_audits(
         self,
