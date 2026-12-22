@@ -393,9 +393,11 @@ function renderSigninRules() {
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
       <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
-      <td class="row-actions">
-        <button class="btn btn-sec btn-sm" onclick="openSigninModal(${r.id})">編輯</button>
-        <button class="btn btn-danger btn-sm" onclick="delRule('signin', ${r.id})">刪除</button>
+      <td style="white-space:nowrap;">
+        <div class="row-actions">
+          <button class="btn btn-sec btn-sm" onclick="openSigninModal(${r.id})">編輯</button>
+          <button class="btn btn-danger btn-sm" onclick="delRule('signin', ${r.id})">刪除</button>
+        </div>
       </td>
     </tr>`;
   }).join("") || `<tr><td colspan="6" style="color:var(--muted);">尚未建立登入監控規則</td></tr>`;
@@ -408,9 +410,11 @@ function renderAuditRules() {
     <td>類別: ${esc((r.categories||[]).join(', '))}<br>關鍵字: ${esc(r.custom_keywords || '-')}</td>
     <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
     <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
-    <td class="row-actions">
-      <button class="btn btn-sec btn-sm" onclick="openAuditModal(${r.id})">編輯</button>
-      <button class="btn btn-danger btn-sm" onclick="delRule('audit', ${r.id})">刪除</button>
+    <td style="white-space:nowrap;">
+      <div class="row-actions">
+        <button class="btn btn-sec btn-sm" onclick="openAuditModal(${r.id})">編輯</button>
+        <button class="btn btn-danger btn-sm" onclick="delRule('audit', ${r.id})">刪除</button>
+      </div>
     </td>
   </tr>`).join("") || `<tr><td colspan="5" style="color:var(--muted);">尚未建立敏感操作規則</td></tr>`;
 }
