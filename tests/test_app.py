@@ -192,6 +192,47 @@ def test_signin_matcher_scenarios():
     }
     assert match_signin_rule(ev_tw_sif, fail_rule) is None
 
+    # Multiple Service Principals sharing one IP whitelist rule
+    sp_wl_rule = {
+        "enabled": 1,
+        "accounts": "app-id-1, MySecondApp",
+        "platforms": "",
+        "include_interactive": 0,
+        "include_non_interactive": 0,
+        "include_service_principal": 1,
+        "notify_success": 0,
+        "notify_failure": 0,
+        "notify_non_tw": 0,
+        "ip_whitelist": "220.135.81.43, 10.20.0.0/16",
+        "notify_non_whitelist_ip": 1,
+    }
+    ev_sp_allowed = {
+        "id": "sp-ok",
+        "createdDateTime": "2026-12-22T14:00:00Z",
+        "servicePrincipalName": "MySecondApp",
+        "appId": "app-id-2",
+        "appDisplayName": "MySecondApp",
+        "signInEventTypes": ["servicePrincipal"],
+        "ipAddress": "220.135.81.43",
+        "location": {"countryOrRegion": "TW", "city": "Banqiao"},
+        "status": {"errorCode": 0},
+    }
+    assert match_signin_rule(ev_sp_allowed, sp_wl_rule) is None
+
+    ev_sp_cidr_allowed = {**ev_sp_allowed, "id": "sp-cidr", "ipAddress": "10.20.5.9"}
+    assert match_signin_rule(ev_sp_cidr_allowed, sp_wl_rule) is None
+
+    ev_sp_rogue = {
+        **ev_sp_allowed,
+        "id": "sp-rogue",
+        "servicePrincipalName": "FirstApp",
+        "appId": "app-id-1",
+        "ipAddress": "1.160.10.20",
+    }
+    res_rogue = match_signin_rule(ev_sp_rogue, sp_wl_rule)
+    assert res_rogue is not None
+    assert "非白名單 IP (1.160.10.20)" in res_rogue["reasons"]
+
 
 def test_audit_matcher():
     rule = {

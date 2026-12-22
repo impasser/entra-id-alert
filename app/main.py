@@ -64,6 +64,8 @@ class SigninRulePayload(BaseModel):
     notify_success: bool = True
     notify_failure: bool = False
     notify_non_tw: bool = False
+    ip_whitelist: str = ""
+    notify_non_whitelist_ip: bool = False
     digest_interval_minutes: int = 10
     email_to: str = ""
     email_cc: str = ""

@@ -1,3 +1,4 @@
+import ipaddress
 from typing import Any, Dict, List, Optional
 
 
@@ -87,6 +88,25 @@ MFA_METHOD_LABELS: Dict[str, str] = {
 
 def _split_csv(raw: str) -> List[str]:
     return [x.strip().lower() for x in (raw or "").split(",") if x.strip()]
+
+
+def _is_ip_in_whitelist(ip_str: str, whitelist_raw: str) -> bool:
+    """Return True if ip_str matches any IP or CIDR in comma-separated whitelist_raw."""
+    entries = _split_csv(whitelist_raw)
+    if not entries:
+        return True
+    try:
+        addr = ipaddress.ip_address((ip_str or "").strip())
+    except ValueError:
+        return False
+    for entry in entries:
+        try:
+            net = ipaddress.ip_network(entry, strict=False)
+            if addr in net:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def classify_signin_type(event: Dict[str, Any]) -> str:
@@ -188,6 +208,15 @@ def match_signin_rule(
     ):
         label = f"非台灣登入 ({country})" if is_success else f"非台灣登入被阻擋 ({country}, {error_code})"
         reasons.append(label)
+    ip_addr = (event.get("ipAddress") or "").strip()
+    whitelist_raw = (rule.get("ip_whitelist") or "").strip()
+    if (
+        rule.get("notify_non_whitelist_ip")
+        and whitelist_raw
+        and error_code not in SESSION_REFRESH_ERROR_CODES
+        and not _is_ip_in_whitelist(ip_addr, whitelist_raw)
+    ):
+        reasons.append(f"非白名單 IP ({ip_addr or '未知'})")
 
     if not reasons:
         return None

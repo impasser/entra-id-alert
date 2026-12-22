@@ -71,6 +71,8 @@ class Database:
                     notify_success INTEGER NOT NULL DEFAULT 1,
                     notify_failure INTEGER NOT NULL DEFAULT 0,
                     notify_non_tw INTEGER NOT NULL DEFAULT 0,
+                    ip_whitelist TEXT NOT NULL DEFAULT '',
+                    notify_non_whitelist_ip INTEGER NOT NULL DEFAULT 0,
                     digest_interval_minutes INTEGER NOT NULL DEFAULT 10,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
@@ -121,6 +123,18 @@ class Database:
                 INSERT OR IGNORE INTO poller_state (id) VALUES (1);
                 """
             )
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(signin_rules)").fetchall()
+            }
+            if "ip_whitelist" not in cols:
+                conn.execute(
+                    "ALTER TABLE signin_rules ADD COLUMN ip_whitelist TEXT NOT NULL DEFAULT ''"
+                )
+            if "notify_non_whitelist_ip" not in cols:
+                conn.execute(
+                    "ALTER TABLE signin_rules ADD COLUMN notify_non_whitelist_ip INTEGER NOT NULL DEFAULT 0"
+                )
 
     def get_settings_public(self) -> Dict[str, Any]:
         with self._conn() as conn:
@@ -239,6 +253,8 @@ class Database:
             int(bool(payload.get("notify_success", True))),
             int(bool(payload.get("notify_failure", False))),
             int(bool(payload.get("notify_non_tw", False))),
+            payload.get("ip_whitelist", "").strip(),
+            int(bool(payload.get("notify_non_whitelist_ip", False))),
             max(0, int(payload.get("digest_interval_minutes", 10))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
@@ -252,8 +268,9 @@ class Database:
                         name, enabled, accounts, platforms,
                         include_interactive, include_non_interactive, include_service_principal,
                         notify_success, notify_failure, notify_non_tw,
+                        ip_whitelist, notify_non_whitelist_ip,
                         digest_interval_minutes, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -264,6 +281,7 @@ class Database:
                     name = ?, enabled = ?, accounts = ?, platforms = ?,
                     include_interactive = ?, include_non_interactive = ?, include_service_principal = ?,
                     notify_success = ?, notify_failure = ?, notify_non_tw = ?,
+                    ip_whitelist = ?, notify_non_whitelist_ip = ?,
                     digest_interval_minutes = ?, email_to = ?, email_cc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,

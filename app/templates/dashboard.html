@@ -208,6 +208,7 @@
       <div><label>彙整通知頻率 (分鐘，0=即時)</label><input type="number" id="sr_digest" min="0" value="10" /></div>
       <div><label>監控帳號 / App (逗號分隔，* 代表全部)</label><input type="text" id="sr_accounts" value="*" /></div>
       <div><label>登入平台關鍵字 (逗號分隔，留空=全部)</label><input type="text" id="sr_platforms" placeholder="Partner Center, Azure CLI, Microsoft 365" /></div>
+      <div style="grid-column:1 / -1;"><label>允許的來源 IP 白名單 (逗號分隔，支援單一 IP 或 CIDR，例如 1.2.3.4, 203.0.113.0/24)</label><input type="text" id="sr_ip_whitelist" placeholder="留空表示不限制 IP" /></div>
     </div>
     <label style="margin-top:10px;">監控登入類型</label>
     <div class="checks">
@@ -220,6 +221,7 @@
       <label><input type="checkbox" id="sr_ok" checked /> 登入成功</label>
       <label><input type="checkbox" id="sr_fail" /> 登入失敗</label>
       <label><input type="checkbox" id="sr_nontw" /> 非台灣 IP 登入 (含條件式存取 / MFA 阻擋)</label>
+      <label><input type="checkbox" id="sr_non_wl" /> 非白名單 IP 登入</label>
       <label><input type="checkbox" id="sr_enabled" checked /> 啟用此規則</label>
     </div>
     <div class="form-grid">
@@ -365,11 +367,13 @@ function renderSigninRules() {
     const scen = [
       r.notify_success ? "成功" : "",
       r.notify_failure ? "失敗" : "",
-      r.notify_non_tw ? "非TW" : ""
+      r.notify_non_tw ? "非TW" : "",
+      r.notify_non_whitelist_ip ? "非白名單IP" : ""
     ].filter(Boolean).join(", ");
+    const wlInfo = r.ip_whitelist ? `<br>白名單: ${esc(r.ip_whitelist)}` : "";
     return `<tr>
       <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
-      <td>帳號: ${esc(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}</td>
+      <td>帳號: ${esc(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${wlInfo}</td>
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
       <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
@@ -462,12 +466,14 @@ function openSigninModal(id=null) {
   document.getElementById("sr_digest").value = r ? r.digest_interval_minutes : 10;
   document.getElementById("sr_accounts").value = r ? r.accounts : "*";
   document.getElementById("sr_platforms").value = r ? r.platforms : "";
+  document.getElementById("sr_ip_whitelist").value = r ? (r.ip_whitelist || "") : "";
   document.getElementById("sr_int").checked = r ? !!r.include_interactive : true;
   document.getElementById("sr_nonint").checked = r ? !!r.include_non_interactive : false;
   document.getElementById("sr_sp").checked = r ? !!r.include_service_principal : false;
   document.getElementById("sr_ok").checked = r ? !!r.notify_success : true;
   document.getElementById("sr_fail").checked = r ? !!r.notify_failure : false;
   document.getElementById("sr_nontw").checked = r ? !!r.notify_non_tw : false;
+  document.getElementById("sr_non_wl").checked = r ? !!r.notify_non_whitelist_ip : false;
   document.getElementById("sr_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("sr_to").value = r ? r.email_to : "";
   document.getElementById("sr_cc").value = r ? r.email_cc : "";
@@ -488,6 +494,8 @@ async function saveSigninRule() {
     notify_success: document.getElementById("sr_ok").checked,
     notify_failure: document.getElementById("sr_fail").checked,
     notify_non_tw: document.getElementById("sr_nontw").checked,
+    ip_whitelist: document.getElementById("sr_ip_whitelist").value,
+    notify_non_whitelist_ip: document.getElementById("sr_non_wl").checked,
     digest_interval_minutes: Number(document.getElementById("sr_digest").value || 0),
     email_to: document.getElementById("sr_to").value,
     email_cc: document.getElementById("sr_cc").value,
