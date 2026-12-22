@@ -280,6 +280,78 @@ def test_audit_matcher():
     assert "角色: Global Administrator" in res_role["target"]
     assert "e8a5ad21-59da-4b28-8911-9a109cea8efc" not in res_role["target"]
 
+    # App consent / permission removal / update application should match and extract permissions
+    app_rule = {
+        "enabled": 1,
+        "categories": ["app"],
+        "custom_keywords": "",
+    }
+    ev_consent = {
+        "id": "a3",
+        "activityDateTime": "2026-12-22T15:30:00Z",
+        "activityDisplayName": "Consent to application",
+        "category": "ApplicationManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"app": {"displayName": "ProvisioningDaemon"}},
+        "targetResources": [
+            {
+                "type": "ServicePrincipal",
+                "displayName": "MyCspApp",
+                "modifiedProperties": [
+                    {
+                        "displayName": "ConsentAction.Permissions",
+                        "oldValue": None,
+                        "newValue": '"ConsentType: AllPrincipals, Scope: Mail.ReadWrite User.Read.All"',
+                    }
+                ],
+            }
+        ],
+    }
+    res_consent = match_audit_rule(ev_consent, app_rule)
+    assert res_consent is not None
+    assert res_consent["actor"] == "ProvisioningDaemon"
+    assert "MyCspApp" in res_consent["target"]
+    assert "權限: ConsentType: AllPrincipals, Scope: Mail.ReadWrite User.Read.All" in res_consent["target"]
+
+    ev_revoke = {
+        "id": "a4",
+        "activityDateTime": "2026-12-22T15:35:00Z",
+        "activityDisplayName": "Remove delegated permission grant",
+        "category": "ApplicationManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "icka@icka.in"}},
+        "targetResources": [
+            {
+                "type": "ServicePrincipal",
+                "displayName": "MyCspApp",
+                "modifiedProperties": [
+                    {
+                        "displayName": "DelegatedPermissionGrant.Scope",
+                        "oldValue": '"Mail.ReadWrite"',
+                        "newValue": None,
+                    }
+                ],
+            }
+        ],
+    }
+    res_revoke = match_audit_rule(ev_revoke, app_rule)
+    assert res_revoke is not None
+    assert "移除權限: Mail.ReadWrite" in res_revoke["target"]
+
+    ev_update_app = {
+        "id": "a5",
+        "activityDateTime": "2026-12-22T15:40:00Z",
+        "activityDisplayName": "Update application",
+        "category": "ApplicationManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "icka@icka.in"}},
+        "targetResources": [{"type": "Application", "displayName": "MyCspApp"}],
+    }
+    assert match_audit_rule(ev_update_app, app_rule) is not None
+
 
 def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert _format_utc8("2026-12-22T12:56:07Z") == "2026-12-22 20:56:07"

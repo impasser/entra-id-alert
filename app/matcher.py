@@ -29,10 +29,17 @@ AUDIT_CATEGORY_KEYWORDS: Dict[str, List[str]] = {
     "app": [
         "add application",
         "delete application",
+        "update application",
         "add service principal",
+        "update service principal",
         "consent to application",
         "add app role assignment",
+        "remove app role assignment",
+        "delete app role assignment",
         "add delegated permission",
+        "remove delegated permission",
+        "delete delegated permission",
+        "remove oauth2permissiongrant",
     ],
     "conditional_access": [
         "conditional access",
@@ -277,16 +284,32 @@ def match_audit_rule(
     ).get("appId")
     actor = user_actor or app_actor or "System"
 
-    # Extract target (prefer human-readable role names from modifiedProperties over raw Role GUIDs)
+    # Extract target (prefer human-readable role names and API permission scopes from modifiedProperties)
     targets = event.get("targetResources") or []
     role_names: List[str] = []
+    perm_details: List[str] = []
     for t in targets:
         for prop in t.get("modifiedProperties") or []:
             pname = (prop.get("displayName") or "").strip().lower()
+            new_val = (prop.get("newValue") or "").strip().strip('"')
+            old_val = (prop.get("oldValue") or "").strip().strip('"')
             if pname in {"role.displayname", "roledefinition.displayname"}:
-                val = (prop.get("newValue") or prop.get("oldValue") or "").strip().strip('"')
+                val = new_val or old_val
                 if val and val not in role_names:
                     role_names.append(val)
+            elif pname in {
+                "consentaction.permissions",
+                "delegatedpermissiongrant.scope",
+                "approle.value",
+            }:
+                if new_val:
+                    entry = f"權限: {new_val[:300]}"
+                    if entry not in perm_details:
+                        perm_details.append(entry)
+                elif old_val:
+                    entry = f"移除權限: {old_val[:300]}"
+                    if entry not in perm_details:
+                        perm_details.append(entry)
 
     target_names: List[str] = []
     for t in targets:
@@ -302,6 +325,8 @@ def match_audit_rule(
     for rname in role_names:
         if rname not in target_names:
             target_names.append(f"角色: {rname}")
+    for pdetail in perm_details:
+        target_names.append(pdetail)
 
     target_str = ", ".join(x for x in target_names if x) or "-"
 
