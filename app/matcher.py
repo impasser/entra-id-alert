@@ -48,6 +48,27 @@ AUDIT_CATEGORY_LABELS: Dict[str, str] = {
     "conditional_access": "條件式存取 / 安全政策",
 }
 
+# Entra ID error codes that represent normal session/token refresh prompts
+# (e.g. 1-hour Conditional Access sign-in frequency re-auth), not abnormal failures.
+SESSION_REFRESH_ERROR_CODES = {
+    50058,   # Silent sign-in failed; interactive sign-in required
+    50173,   # Grant expired/revoked; fresh auth token needed
+    70008,   # Refresh token expired due to inactivity
+    700082,  # Refresh token expired due to inactivity
+    70043,   # Refresh token expired due to Conditional Access sign-in frequency
+}
+
+# Non-TW alerts only trigger on actual sign-in success or when credentials passed
+# initial checks and hit Conditional Access / MFA enforcement.
+NON_TW_TRIGGER_ERROR_CODES = {
+    0,       # Success
+    53003,   # Blocked by Conditional Access
+    50074,   # Strong authentication (MFA) required
+    50076,   # Strong authentication (MFA) required due to location/policy
+    50079,   # User needs to enroll in MFA
+    500121,  # Authentication failed during MFA challenge
+}
+
 
 def _split_csv(raw: str) -> List[str]:
     return [x.strip().lower() for x in (raw or "").split(",") if x.strip()]
@@ -116,10 +137,19 @@ def match_signin_rule(
     reasons: List[str] = []
     if rule.get("notify_success") and is_success:
         reasons.append("登入成功")
-    if rule.get("notify_failure") and not is_success:
+    if (
+        rule.get("notify_failure")
+        and not is_success
+        and error_code not in SESSION_REFRESH_ERROR_CODES
+    ):
         reasons.append(f"登入失敗 ({error_code})")
-    if rule.get("notify_non_tw") and is_non_tw:
-        reasons.append(f"非台灣登入 ({country})")
+    if (
+        rule.get("notify_non_tw")
+        and is_non_tw
+        and error_code in NON_TW_TRIGGER_ERROR_CODES
+    ):
+        label = f"非台灣登入 ({country})" if is_success else f"非台灣登入被阻擋 ({country}, {error_code})"
+        reasons.append(label)
 
     if not reasons:
         return None

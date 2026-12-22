@@ -147,6 +147,50 @@ def test_signin_matcher_scenarios():
     assert res_sp["subtype"] == "service_principal"
     assert "非台灣登入 (US)" in res_sp["reasons"]
 
+    # Non-TW wrong password (50126) or 1-hour session refresh (70043) should NOT trigger
+    nontw_only_rule = {**rule, "accounts": "*", "platforms": "", "notify_success": 1, "notify_failure": 0, "notify_non_tw": 1}
+    ev_nontw_wrong_pw = {
+        **ev_match,
+        "location": {"countryOrRegion": "JP", "city": "Tokyo"},
+        "status": {"errorCode": 50126},
+    }
+    assert match_signin_rule(ev_nontw_wrong_pw, nontw_only_rule) is None
+
+    ev_nontw_sif = {
+        **ev_match,
+        "location": {"countryOrRegion": "JP", "city": "Tokyo"},
+        "status": {"errorCode": 70043},
+    }
+    assert match_signin_rule(ev_nontw_sif, nontw_only_rule) is None
+
+    # Non-TW blocked by Conditional Access (53003) or MFA (50074) SHOULD trigger
+    ev_nontw_ca = {
+        **ev_match,
+        "location": {"countryOrRegion": "US", "city": "Seattle"},
+        "status": {"errorCode": 53003},
+    }
+    res_ca = match_signin_rule(ev_nontw_ca, nontw_only_rule)
+    assert res_ca is not None
+    assert "非台灣登入被阻擋 (US, 53003)" in res_ca["reasons"]
+
+    ev_nontw_mfa = {
+        **ev_match,
+        "location": {"countryOrRegion": "SG", "city": "Singapore"},
+        "status": {"errorCode": 50074},
+    }
+    res_mfa = match_signin_rule(ev_nontw_mfa, nontw_only_rule)
+    assert res_mfa is not None
+    assert "非台灣登入被阻擋 (SG, 50074)" in res_mfa["reasons"]
+
+    # Session refresh codes (e.g. 70043) should NOT trigger even when notify_failure is enabled
+    fail_rule = {**nontw_only_rule, "notify_failure": 1}
+    ev_tw_sif = {
+        **ev_match,
+        "location": {"countryOrRegion": "TW", "city": "Taipei"},
+        "status": {"errorCode": 70043},
+    }
+    assert match_signin_rule(ev_tw_sif, fail_rule) is None
+
 
 def test_audit_matcher():
     rule = {
