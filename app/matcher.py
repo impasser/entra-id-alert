@@ -302,19 +302,26 @@ def match_audit_rule(
     ).get("appId")
     actor = user_actor or app_actor or "System"
 
-    # Extract target (prefer human-readable role names and API permission scopes from modifiedProperties)
+    # Extract target (prefer human-readable role names, SP display names, and API permission scopes from modifiedProperties)
     targets = event.get("targetResources") or []
     role_names: List[str] = []
     perm_details: List[str] = []
+    sp_prop_map: Dict[str, str] = {}
     for t in targets:
+        sp_disp = ""
+        sp_ids: List[str] = []
         for prop in t.get("modifiedProperties") or []:
             pname = (prop.get("displayName") or "").strip().lower()
             new_val = (prop.get("newValue") or "").strip().strip('"')
             old_val = (prop.get("oldValue") or "").strip().strip('"')
+            val = new_val or old_val
             if pname in {"role.displayname", "roledefinition.displayname"}:
-                val = new_val or old_val
                 if val and val not in role_names:
                     role_names.append(val)
+            elif pname == "serviceprincipal.displayname" and val:
+                sp_disp = val
+            elif pname in {"serviceprincipal.appid", "serviceprincipal.name", "serviceprincipal.objectid"} and val:
+                sp_ids.append(val.lower())
             elif pname in {
                 "consentaction.permissions",
                 "delegatedpermissiongrant.scope",
@@ -328,18 +335,28 @@ def match_audit_rule(
                     entry = f"移除權限: {_format_permission_value(old_val)}"
                     if entry not in perm_details:
                         perm_details.append(entry)
+        if sp_disp:
+            for sid in sp_ids:
+                sp_prop_map[sid] = sp_disp
 
     target_names: List[str] = []
-    sp_lookup = {k.lower(): v for k, v in (sp_names or {}).items() if v}
+    sp_lookup = {**{k.lower(): v for k, v in (sp_names or {}).items() if v}, **sp_prop_map}
     for t in targets:
         t_type = (t.get("type") or "").strip().lower()
         tid = (t.get("id") or "").strip()
-        name = t.get("userPrincipalName") or t.get("displayName") or sp_lookup.get(tid.lower())
+        disp = (t.get("displayName") or "").strip()
+        name = (
+            t.get("userPrincipalName")
+            or sp_lookup.get(disp.lower())
+            or disp
+            or sp_lookup.get(tid.lower())
+        )
         if name:
-            target_names.append(name)
+            if name not in target_names:
+                target_names.append(name)
         elif t_type == "role" and role_names:
             continue
-        elif tid:
+        elif tid and tid not in target_names:
             target_names.append(tid)
 
     for rname in role_names:

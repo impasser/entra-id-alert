@@ -375,6 +375,39 @@ def test_audit_matcher():
     assert "tempkyishanchu" in res_sp_resolved["target"]
     assert "80ec3703-ca24-4687-881b-30a85b211d70" not in res_sp_resolved["target"]
 
+    # Real Entra ID payload: displayName is AppId (80ec...), while ServicePrincipal.DisplayName is in modifiedProperties
+    ev_sp_real = {
+        "id": "a7",
+        "activityDateTime": "2026-12-22T16:17:53Z",
+        "activityDisplayName": "Add app role assignment to service principal",
+        "category": "ApplicationManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "icka@icka.in"}},
+        "targetResources": [
+            {
+                "id": "97e47844-c948-459d-a7ea-7f29dc127b4a",
+                "displayName": "Microsoft Graph",
+                "type": "ServicePrincipal",
+                "modifiedProperties": [
+                    {"displayName": "AppRole.Value", "oldValue": None, "newValue": '"AgentIdentity.EnableDisable.All"'},
+                    {"displayName": "ServicePrincipal.ObjectID", "oldValue": None, "newValue": '"6efdc145-b61b-4af6-be6c-d2d3ef7814b8"'},
+                    {"displayName": "ServicePrincipal.DisplayName", "oldValue": None, "newValue": '"tempkyishanchu"'},
+                    {"displayName": "ServicePrincipal.AppId", "oldValue": None, "newValue": '"80ec3703-ca24-4687-881b-30a85b211d70"'},
+                ],
+            },
+            {
+                "id": "6efdc145-b61b-4af6-be6c-d2d3ef7814b8",
+                "displayName": "80ec3703-ca24-4687-881b-30a85b211d70",
+                "type": "ServicePrincipal",
+                "modifiedProperties": [],
+            },
+        ],
+    }
+    res_sp_real = match_audit_rule(ev_sp_real, app_rule)
+    assert res_sp_real is not None
+    assert "Microsoft Graph, tempkyishanchu, 權限: AgentIdentity.EnableDisable.All" == res_sp_real["target"]
+
 
 def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert _format_utc8("2026-12-22T12:56:07Z") == "2026-12-22 20:56:07"
