@@ -452,8 +452,9 @@ def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert summary["mfa_status"] == "已通過 (Authenticator App 推播)"
 
     html_body = _format_signin_email("icka帳號監控", [{"summary": summary}])
-    assert "2026-12-22 20:56:07" in html_body
-    assert "時間 (UTC+8)" in html_body
+    assert "2026-12-22" in html_body
+    assert "20:56:07" in html_body
+    assert "台灣時間" in html_body
     assert "互動式登入" in html_body
     assert "MFA 狀態" in html_body
     assert "已通過 (Authenticator App 推播)" in html_body

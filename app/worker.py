@@ -42,6 +42,17 @@ def _format_utc8(iso_str: str) -> str:
         return raw
 
 
+def _format_utc8_two_lines(iso_str: str) -> str:
+    formatted = _format_utc8(iso_str)
+    if " " in formatted:
+        date_part, time_part = formatted.split(" ", 1)
+        return (
+            f"{html.escape(date_part)}<br>"
+            f"<span style='color:#6b7280;font-size:11.5px;'>{html.escape(time_part)}</span>"
+        )
+    return html.escape(formatted)
+
+
 def _load_email_logo_attachment(db_path: str) -> Optional[Dict[str, str]]:
     """Load logo.png from the persistent data directory (e.g. /data/logo.png) or app/static/logo.png."""
     candidates = [
@@ -81,8 +92,8 @@ def _wrap_email_card(
         else ""
     )
     return (
-        "<div style='background:#f3f4f6;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft JhengHei\",sans-serif;color:#1f2937;'>"
-        "<div style='max-width:900px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);'>"
+        "<div style='background:#f3f4f6;padding:20px 12px;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft JhengHei\",sans-serif;color:#1f2937;'>"
+        "<div style='max-width:1060px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);'>"
         f"<div style='background:{accent_bg};padding:18px 24px;color:#ffffff;'>"
         f"<div style='font-size:12px;opacity:0.88;letter-spacing:0.4px;'>{html.escape(eyebrow)}</div>"
         f"<div style='font-size:18px;font-weight:700;margin-top:4px;'>{html.escape(title)}</div>"
@@ -113,35 +124,35 @@ def _format_signin_email(
         status_str = s.get("status", "")
         is_ok = status_str == "成功"
         status_badge = (
-            "<span style='display:inline-block;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;background:#dcfce7;color:#166534;'>成功</span>"
+            "<span style='display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.35;background:#dcfce7;color:#166534;'>成功</span>"
             if is_ok
-            else f"<span style='display:inline-block;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
+            else f"<span style='display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.35;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
         )
         mfa_str = s.get("mfa_status") or "-"
         rows_html.append(
             f"<tr style='background:{bg};'>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_format_utc8(s.get('time', '')))}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;'>{html.escape(s.get('actor', ''))}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(type_label)}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('app', ''))}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(s.get('location', ''))}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(mfa_str)}</td>"
-            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;'>{status_badge}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{_format_utc8_two_lines(s.get('time', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;word-break:break-word;'>{html.escape(s.get('actor', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(type_label)}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('app', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('location', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{html.escape(mfa_str)}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{status_badge}</td>"
             f"</tr>"
         )
     table_html = (
         "<div style='overflow-x:auto;'>"
-        "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;'>"
+        "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e5e7eb;'>"
         "<thead><tr style='background:#f8fafc;color:#475569;text-align:left;'>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>時間 (UTC+8)</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>帳號 / 應用程式</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>類型</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>平台</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>來源 IP</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>地區</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>MFA 狀態</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>狀態</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>台灣時間</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;'>帳號 / 應用程式</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>類型</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;'>平台</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>來源 IP</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;'>地區</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>MFA 狀態</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>狀態</th>"
         f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
     )
     subtypes = {item["summary"].get("subtype", "") for item in items}
@@ -190,7 +201,7 @@ def _format_audit_email(
         bg = "#ffffff" if idx % 2 == 0 else "#f9fafb"
         rows_html.append(
             f"<tr style='background:{bg};'>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_format_utc8(s.get('time', '')))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{_format_utc8_two_lines(s.get('time', ''))}</td>"
             f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;'>{html.escape(s.get('activity', ''))}</td>"
             f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('actor', ''))}</td>"
             f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('target', ''))}</td>"
@@ -202,7 +213,7 @@ def _format_audit_email(
         "<div style='overflow-x:auto;'>"
         "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;'>"
         "<thead><tr style='background:#fef2f2;color:#7f1d1d;text-align:left;'>"
-        "<th style='padding:10px;border-bottom:2px solid #fecaca;white-space:nowrap;'>時間 (UTC+8)</th>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;white-space:nowrap;'>台灣時間</th>"
         "<th style='padding:10px;border-bottom:2px solid #fecaca;'>操作動作</th>"
         "<th style='padding:10px;border-bottom:2px solid #fecaca;'>執行者</th>"
         "<th style='padding:10px;border-bottom:2px solid #fecaca;'>目標對象</th>"
