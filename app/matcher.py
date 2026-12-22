@@ -1,4 +1,5 @@
 import ipaddress
+import re
 from typing import Any, Dict, List, Optional
 
 
@@ -129,6 +130,21 @@ def classify_signin_type(event: Dict[str, Any]) -> str:
     if event.get("isInteractive") is False:
         return "non_interactive"
     return "interactive"
+
+
+def _format_permission_value(raw: str) -> str:
+    """Extract concise Scope / ConsentType from noisy ConsentAction.Permissions strings."""
+    cleaned = (raw or "").strip().strip('"')
+    if "Scope:" in cleaned or "ConsentType:" in cleaned:
+        scope_m = re.search(r"Scope:\s*([^,\]]+)", cleaned)
+        consent_m = re.search(r"ConsentType:\s*([^,\]]+)", cleaned)
+        scope = scope_m.group(1).strip() if scope_m else ""
+        consent = consent_m.group(1).strip() if consent_m else ""
+        if scope and consent:
+            return f"{scope} ({consent})"
+        if scope:
+            return scope
+    return cleaned[:300]
 
 
 def _extract_mfa_status(event: Dict[str, Any], error_code: int) -> str:
@@ -303,11 +319,11 @@ def match_audit_rule(
                 "approle.value",
             }:
                 if new_val:
-                    entry = f"權限: {new_val[:300]}"
+                    entry = f"權限: {_format_permission_value(new_val)}"
                     if entry not in perm_details:
                         perm_details.append(entry)
                 elif old_val:
-                    entry = f"移除權限: {old_val[:300]}"
+                    entry = f"移除權限: {_format_permission_value(old_val)}"
                     if entry not in perm_details:
                         perm_details.append(entry)
 

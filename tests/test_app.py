@@ -302,7 +302,7 @@ def test_audit_matcher():
                     {
                         "displayName": "ConsentAction.Permissions",
                         "oldValue": None,
-                        "newValue": '"ConsentType: AllPrincipals, Scope: Mail.ReadWrite User.Read.All"',
+                        "newValue": '"[] => [[Id: RcH9bhu29, ClientId: 6efdc145, ResourceId: 97e47844, ConsentType: AllPrincipals, Scope: Mail.ReadWrite User.Read.All, CreatedDateTime: , LastModifiedDateTime ]];"',
                     }
                 ],
             }
@@ -312,7 +312,7 @@ def test_audit_matcher():
     assert res_consent is not None
     assert res_consent["actor"] == "ProvisioningDaemon"
     assert "MyCspApp" in res_consent["target"]
-    assert "權限: ConsentType: AllPrincipals, Scope: Mail.ReadWrite User.Read.All" in res_consent["target"]
+    assert "權限: Mail.ReadWrite User.Read.All (AllPrincipals)" in res_consent["target"]
 
     ev_revoke = {
         "id": "a4",

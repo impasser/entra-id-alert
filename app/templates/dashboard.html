@@ -88,7 +88,7 @@
 
   <div class="grid">
     <div class="stat"><div class="label">輪詢狀態</div><div class="val" id="stStatus">-</div></div>
-    <div class="stat"><div class="label">上次輪詢 (UTC)</div><div class="val" id="stLastPoll" style="font-size:14px;">-</div></div>
+    <div class="stat"><div class="label">上次輪詢 (UTC+8)</div><div class="val" id="stLastPoll" style="font-size:14px;">-</div></div>
     <div class="stat"><div class="label">待發送佇列 / 去重快取</div><div class="val" id="stQueue">-</div></div>
     <div class="stat"><div class="label">金鑰到期倒數</div><div class="val" id="stExpiry">-</div></div>
   </div>
@@ -304,6 +304,22 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
+function formatUtc8(isoStr) {
+  if (!isoStr) return "尚未執行";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return isoStr;
+  const u8 = new Date(d.getTime() + 8 * 3600 * 1000);
+  return u8.toISOString().slice(0, 19).replace("T", " ");
+}
+
+const STATUS_LABELS = {
+  "Healthy": "正常運行",
+  "Waiting Config": "等待設定",
+  "Idle": "待命中",
+  "Error": "輪詢異常",
+  "Dispatch Error": "發送異常",
+};
+
 async function loadState() {
   STATE = await api("/api/state");
   if (!STATE) return;
@@ -312,8 +328,8 @@ async function loadState() {
 
   document.getElementById("pollMeta").textContent =
     `輪詢間隔: ${STATE.poll_interval_seconds}s | 回溯視窗: ${STATE.lookback_minutes}m | 去重保留: ${STATE.retention_hours}h`;
-  document.getElementById("stStatus").textContent = st.last_status || "-";
-  document.getElementById("stLastPoll").textContent = st.last_poll_at || "尚未執行";
+  document.getElementById("stStatus").textContent = STATUS_LABELS[st.last_status] || st.last_status || "-";
+  document.getElementById("stLastPoll").textContent = formatUtc8(st.last_poll_at);
   document.getElementById("stQueue").textContent = `${st.pending_count} / ${st.seen_cache_count}`;
   document.getElementById("stError").textContent = st.last_error ? `最近錯誤: ${st.last_error}` : "";
 
