@@ -69,6 +69,21 @@ NON_TW_TRIGGER_ERROR_CODES = {
     500121,  # Authentication failed during MFA challenge
 }
 
+MFA_METHOD_LABELS: Dict[str, str] = {
+    "phoneappnotification": "Authenticator App 推播",
+    "phoneappotp": "Authenticator App 動態密碼",
+    "onewaysms": "簡訊驗證碼 (SMS)",
+    "twowayvoicemobile": "語音電話 (手機)",
+    "twowayvoiceoffice": "語音電話 (辦公室)",
+    "twowayvoicealternate": "語音電話 (備用電話)",
+    "fido2": "FIDO2 安全金鑰",
+    "windowshelloforbusiness": "Windows Hello 企業版",
+    "temporaryaccesspass": "暫時存取通行證 (TAP)",
+    "hardwareoath": "硬體 OATH 動態密碼",
+    "softwareoath": "軟體 OATH 動態密碼",
+    "certificate": "憑證驗證",
+}
+
 
 def _split_csv(raw: str) -> List[str]:
     return [x.strip().lower() for x in (raw or "").split(",") if x.strip()]
@@ -87,6 +102,29 @@ def classify_signin_type(event: Dict[str, Any]) -> str:
     if event.get("isInteractive") is False:
         return "non_interactive"
     return "interactive"
+
+
+def _extract_mfa_status(event: Dict[str, Any], error_code: int) -> str:
+    if error_code == 500121:
+        return "驗證失敗"
+    if error_code == 50079:
+        return "未註冊 MFA"
+    if error_code in {50074, 50076}:
+        return "待完成 / 未通過"
+
+    mfa_detail = event.get("mfaDetail") or {}
+    auth_method = (mfa_detail.get("authMethod") or "").strip()
+    auth_req = (event.get("authenticationRequirement") or "").strip().lower()
+
+    if auth_method:
+        method_label = MFA_METHOD_LABELS.get(auth_method.lower(), auth_method)
+        prefix = "已通過" if error_code == 0 else "已觸發"
+        return f"{prefix} ({method_label})"
+    if auth_req == "multifactorauthentication":
+        return "已通過" if error_code == 0 else "未完成 / 被阻擋"
+    if auth_req == "singlefactorauthentication":
+        return "未要求 (單一驗證)"
+    return "-"
 
 
 def match_signin_rule(
@@ -169,6 +207,7 @@ def match_signin_rule(
         "app": app_name or res_name or "-",
         "ip": event.get("ipAddress") or "-",
         "location": f"{country} {city}".strip() or "-",
+        "mfa_status": _extract_mfa_status(event, error_code),
         "status": "成功" if is_success else f"失敗: {status_obj.get('failureReason') or error_code}",
         "reasons": reasons,
     }

@@ -14,33 +14,104 @@ from app.telegram_client import send_telegram_messages
 logger = logging.getLogger("entra_alert.worker")
 
 
+UTC8 = datetime.timezone(datetime.timedelta(hours=8))
+
+SIGNIN_TYPE_LABELS: Dict[str, str] = {
+    "interactive": "互動式登入",
+    "non_interactive": "非互動式登入",
+    "service_principal": "應用程式 (SP)",
+}
+
+
 def _split_addrs(raw: str) -> List[str]:
     return [x.strip() for x in (raw or "").split(",") if x.strip()]
 
 
+def _format_utc8(iso_str: str) -> str:
+    raw = (iso_str or "").strip()
+    if not raw:
+        return "-"
+    try:
+        dt = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.astimezone(UTC8).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return raw
+
+
+def _wrap_email_card(
+    title: str,
+    subtitle: str,
+    accent_bg: str,
+    table_html: str,
+) -> str:
+    now_str = datetime.datetime.now(UTC8).strftime("%Y-%m-%d %H:%M:%S (UTC+8)")
+    return (
+        "<div style='background:#f3f4f6;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft JhengHei\",sans-serif;color:#1f2937;'>"
+        "<div style='max-width:900px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);'>"
+        f"<div style='background:{accent_bg};padding:18px 24px;color:#ffffff;'>"
+        f"<div style='font-size:12px;opacity:0.88;letter-spacing:0.4px;'>Microsoft Entra ID 安全監控系統</div>"
+        f"<div style='font-size:18px;font-weight:700;margin-top:4px;'>{html.escape(title)}</div>"
+        "</div>"
+        "<div style='padding:20px 24px;'>"
+        f"<p style='margin:0 0 14px;font-size:14px;color:#374151;line-height:1.5;'>{subtitle}</p>"
+        f"{table_html}"
+        "</div>"
+        "<div style='background:#f9fafb;border-top:1px solid #e5e7eb;padding:12px 24px;font-size:12px;color:#6b7280;'>"
+        f"發送時間：{now_str} ｜ 此郵件由 Entra ID Alert Monitor 自動發送，請勿直接回覆。"
+        "</div>"
+        "</div>"
+        "</div>"
+    )
+
+
 def _format_signin_email(rule_name: str, items: List[Dict[str, Any]]) -> str:
     rows_html = []
-    for item in items:
+    for idx, item in enumerate(items):
         s = item["summary"]
+        bg = "#ffffff" if idx % 2 == 0 else "#f9fafb"
+        type_label = SIGNIN_TYPE_LABELS.get(s.get("subtype", ""), s.get("subtype", ""))
+        status_str = s.get("status", "")
+        is_ok = status_str == "成功"
+        status_badge = (
+            "<span style='display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#dcfce7;color:#166534;'>成功</span>"
+            if is_ok
+            else f"<span style='display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
+        )
+        mfa_str = s.get("mfa_status") or "-"
         rows_html.append(
-            f"<tr>"
-            f"<td>{html.escape(s.get('time', ''))}</td>"
-            f"<td>{html.escape(s.get('actor', ''))}</td>"
-            f"<td>{html.escape(s.get('subtype', ''))}</td>"
-            f"<td>{html.escape(s.get('app', ''))}</td>"
-            f"<td>{html.escape(s.get('ip', ''))}</td>"
-            f"<td>{html.escape(s.get('location', ''))}</td>"
-            f"<td>{html.escape(s.get('status', ''))}</td>"
-            f"<td>{html.escape(', '.join(s.get('reasons', [])))}</td>"
+            f"<tr style='background:{bg};'>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_format_utc8(s.get('time', '')))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;'>{html.escape(s.get('actor', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(type_label)}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('app', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('location', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(mfa_str)}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{status_badge}</td>"
             f"</tr>"
         )
-    return (
-        f"<h3>[Entra ID 登入通知] {html.escape(rule_name)} (共 {len(items)} 筆)</h3>"
-        f"<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;font-family:sans-serif;font-size:13px;'>"
-        f"<thead style='background:#f2f4f7;'><tr>"
-        f"<th>時間 (UTC)</th><th>帳號 / 應用程式</th><th>類型</th><th>平台</th>"
-        f"<th>來源 IP</th><th>地區</th><th>狀態</th><th>觸發條件</th>"
-        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table>"
+    table_html = (
+        "<div style='overflow-x:auto;'>"
+        "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;'>"
+        "<thead><tr style='background:#f8fafc;color:#475569;text-align:left;'>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>時間 (UTC+8)</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>帳號 / 應用程式</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>類型</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>平台</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>來源 IP</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>地區</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>MFA 狀態</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>狀態</th>"
+        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
+    )
+    subtitle = f"您好，監控規則「<b>{html.escape(rule_name)}</b>」偵測到以下 <b>{len(items)} 筆</b>登入活動紀錄："
+    return _wrap_email_card(
+        title=f"登入活動通知：{rule_name}（共 {len(items)} 筆）",
+        subtitle=subtitle,
+        accent_bg="linear-gradient(135deg,#1e3a8a,#2563eb)",
+        table_html=table_html,
     )
 
 
@@ -48,12 +119,13 @@ def _format_signin_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
     lines = [f"<b>[Entra ID 登入通知] {html.escape(rule_name)}</b> (共 {len(items)} 筆)"]
     for item in items[:20]:
         s = item["summary"]
+        type_label = SIGNIN_TYPE_LABELS.get(s.get("subtype", ""), s.get("subtype", ""))
         lines.append(
-            f"\n• <b>{html.escape(s.get('actor', ''))}</b> [{html.escape(s.get('subtype', ''))}]\n"
+            f"\n• <b>{html.escape(s.get('actor', ''))}</b> [{html.escape(type_label)}]\n"
             f"  平台: {html.escape(s.get('app', ''))} | 狀態: {html.escape(s.get('status', ''))}\n"
+            f"  MFA: {html.escape(s.get('mfa_status') or '-')}\n"
             f"  IP: {html.escape(s.get('ip', ''))} ({html.escape(s.get('location', ''))})\n"
-            f"  觸發: {html.escape(', '.join(s.get('reasons', [])))}\n"
-            f"  時間: {html.escape(s.get('time', ''))}"
+            f"  時間 (UTC+8): {html.escape(_format_utc8(s.get('time', '')))}"
         )
     if len(items) > 20:
         lines.append(f"\n...其餘 {len(items) - 20} 筆請查看 Email 彙整。")
@@ -62,25 +134,37 @@ def _format_signin_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
 
 def _format_audit_email(rule_name: str, items: List[Dict[str, Any]]) -> str:
     rows_html = []
-    for item in items:
+    for idx, item in enumerate(items):
         s = item["summary"]
+        bg = "#ffffff" if idx % 2 == 0 else "#f9fafb"
         rows_html.append(
-            f"<tr>"
-            f"<td>{html.escape(s.get('time', ''))}</td>"
-            f"<td>{html.escape(s.get('activity', ''))}</td>"
-            f"<td>{html.escape(s.get('actor', ''))}</td>"
-            f"<td>{html.escape(s.get('target', ''))}</td>"
-            f"<td>{html.escape(s.get('result', ''))}</td>"
-            f"<td>{html.escape(', '.join(s.get('reasons', [])))}</td>"
+            f"<tr style='background:{bg};'>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_format_utc8(s.get('time', '')))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;'>{html.escape(s.get('activity', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('actor', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('target', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('result', ''))}</td>"
+            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(', '.join(s.get('reasons', [])))}</td>"
             f"</tr>"
         )
-    return (
-        f"<h3>[Entra ID 敏感操作告警] {html.escape(rule_name)} (共 {len(items)} 筆)</h3>"
-        f"<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;font-family:sans-serif;font-size:13px;'>"
-        f"<thead style='background:#fff1f0;'><tr>"
-        f"<th>時間 (UTC)</th><th>操作動作</th><th>執行者</th><th>目標對象</th>"
-        f"<th>結果</th><th>分類</th>"
-        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table>"
+    table_html = (
+        "<div style='overflow-x:auto;'>"
+        "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;'>"
+        "<thead><tr style='background:#fef2f2;color:#7f1d1d;text-align:left;'>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;white-space:nowrap;'>時間 (UTC+8)</th>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;'>操作動作</th>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;'>執行者</th>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;'>目標對象</th>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;'>結果</th>"
+        "<th style='padding:10px;border-bottom:2px solid #fecaca;'>分類</th>"
+        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
+    )
+    subtitle = f"您好，監控規則「<b>{html.escape(rule_name)}</b>」偵測到以下 <b>{len(items)} 筆</b>敏感操作異動，請確認是否為授權操作："
+    return _wrap_email_card(
+        title=f"敏感操作告警：{rule_name}（共 {len(items)} 筆）",
+        subtitle=subtitle,
+        accent_bg="linear-gradient(135deg,#991b1b,#dc2626)",
+        table_html=table_html,
     )
 
 
@@ -95,7 +179,7 @@ def _format_audit_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
             f"  執行者: {html.escape(s.get('actor', ''))}\n"
             f"  目標: {html.escape(s.get('target', ''))} | 結果: {html.escape(s.get('result', ''))}\n"
             f"  分類: {html.escape(', '.join(s.get('reasons', [])))}\n"
-            f"  時間: {html.escape(s.get('time', ''))}"
+            f"  時間 (UTC+8): {html.escape(_format_utc8(s.get('time', '')))}"
         )
     if len(items) > 20:
         lines.append(f"\n...其餘 {len(items) - 20} 筆請查看 Email 彙整。")

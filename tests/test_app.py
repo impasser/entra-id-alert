@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.matcher import match_audit_rule, match_signin_rule
+from app.worker import _format_signin_email, _format_utc8
 
 
 def _make_test_client():
@@ -211,3 +212,41 @@ def test_audit_matcher():
     res = match_audit_rule(ev_secret, rule)
     assert res is not None
     assert "新增金鑰 / 憑證" in res["reasons"]
+
+
+def test_signin_email_formatting_utc8_mfa_and_chinese_type():
+    assert _format_utc8("2026-12-22T12:56:07Z") == "2026-12-22 20:56:07"
+    rule = {
+        "enabled": 1,
+        "accounts": "*",
+        "platforms": "",
+        "include_interactive": 1,
+        "include_non_interactive": 0,
+        "include_service_principal": 0,
+        "notify_success": 1,
+        "notify_failure": 0,
+        "notify_non_tw": 1,
+    }
+    ev = {
+        "id": "e-mfa",
+        "createdDateTime": "2026-12-22T12:56:07Z",
+        "userPrincipalName": "icka@icka.in",
+        "appDisplayName": "Azure Portal",
+        "signInEventTypes": ["interactiveUser"],
+        "ipAddress": "220.135.81.43",
+        "location": {"countryOrRegion": "TW", "city": "Banqiao"},
+        "authenticationRequirement": "multiFactorAuthentication",
+        "mfaDetail": {"authMethod": "PhoneAppNotification"},
+        "status": {"errorCode": 0},
+    }
+    summary = match_signin_rule(ev, rule)
+    assert summary is not None
+    assert summary["mfa_status"] == "已通過 (Authenticator App 推播)"
+
+    html_body = _format_signin_email("icka帳號監控", [{"summary": summary}])
+    assert "2026-12-22 20:56:07" in html_body
+    assert "時間 (UTC+8)" in html_body
+    assert "互動式登入" in html_body
+    assert "MFA 狀態" in html_body
+    assert "已通過 (Authenticator App 推播)" in html_body
+    assert "觸發條件" not in html_body
