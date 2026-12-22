@@ -266,7 +266,9 @@ def match_signin_rule(
 
 
 def match_audit_rule(
-    event: Dict[str, Any], rule: Dict[str, Any]
+    event: Dict[str, Any],
+    rule: Dict[str, Any],
+    sp_names: Optional[Dict[str, str]] = None,
 ) -> Optional[Dict[str, Any]]:
     if not rule.get("enabled"):
         return None
@@ -328,15 +330,17 @@ def match_audit_rule(
                         perm_details.append(entry)
 
     target_names: List[str] = []
+    sp_lookup = {k.lower(): v for k, v in (sp_names or {}).items() if v}
     for t in targets:
         t_type = (t.get("type") or "").strip().lower()
-        name = t.get("userPrincipalName") or t.get("displayName")
+        tid = (t.get("id") or "").strip()
+        name = t.get("userPrincipalName") or t.get("displayName") or sp_lookup.get(tid.lower())
         if name:
             target_names.append(name)
         elif t_type == "role" and role_names:
             continue
-        elif t.get("id"):
-            target_names.append(t["id"])
+        elif tid:
+            target_names.append(tid)
 
     for rname in role_names:
         if rname not in target_names:

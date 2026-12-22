@@ -11,6 +11,7 @@ class GraphClient:
         self._token: Optional[str] = None
         self._token_expires_at: float = 0.0
         self._token_fingerprint: Tuple[str, str, str] = ("", "", "")
+        self._sp_name_cache: Dict[str, Optional[str]] = {}
 
     async def get_access_token(
         self, tenant_id: str, client_id: str, client_secret: str
@@ -124,6 +125,40 @@ class GraphClient:
             "$top": "200",
         }
         return await self._get_paged(token, url, params=params)
+
+    def cache_service_principal_name(self, sp_id: str, display_name: str) -> None:
+        sid = (sp_id or "").strip().lower()
+        name = (display_name or "").strip()
+        if sid and name:
+            self._sp_name_cache[sid] = name
+
+    async def resolve_service_principal_name(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        sp_id: str,
+    ) -> Optional[str]:
+        sid = (sp_id or "").strip().lower()
+        if not sid:
+            return None
+        if sid in self._sp_name_cache:
+            return self._sp_name_cache[sid]
+        try:
+            token = await self.get_access_token(tenant_id, client_id, client_secret)
+            url = f"https://graph.microsoft.com/v1.0/servicePrincipals/{sid}?$select=displayName"
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    url, headers={"Authorization": f"Bearer {token}"}
+                )
+            if resp.status_code == 200:
+                name = (resp.json().get("displayName") or "").strip() or None
+                self._sp_name_cache[sid] = name
+                return name
+        except Exception:
+            pass
+        self._sp_name_cache[sid] = None
+        return None
 
     async def send_mail(
         self,

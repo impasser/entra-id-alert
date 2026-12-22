@@ -281,6 +281,10 @@ class AlertWorker:
                     include_service_principal=bool(cfg["monitor_service_principal"]),
                 )
                 for ev in signins:
+                    if ev.get("servicePrincipalId") and ev.get("servicePrincipalName"):
+                        self.graph.cache_service_principal_name(
+                            ev["servicePrincipalId"], ev["servicePrincipalName"]
+                        )
                     ev_id = ev.get("id")
                     if not ev_id or self.db.is_event_seen(ev_id):
                         continue
@@ -296,12 +300,32 @@ class AlertWorker:
                     tenant_id, client_id, client_secret, since_iso
                 )
                 for ev in audits:
+                    for t in ev.get("targetResources") or []:
+                        if t.get("id") and t.get("displayName"):
+                            self.graph.cache_service_principal_name(
+                                t["id"], t["displayName"]
+                            )
+                for ev in audits:
                     ev_id = ev.get("id")
                     if not ev_id or self.db.is_event_seen(ev_id):
                         continue
                     self.db.mark_event_seen(ev_id, "audit")
+                    sp_names: Dict[str, str] = {}
+                    for t in ev.get("targetResources") or []:
+                        tid = (t.get("id") or "").strip()
+                        t_type = (t.get("type") or "").strip().lower()
+                        if (
+                            tid
+                            and not (t.get("userPrincipalName") or t.get("displayName"))
+                            and t_type != "role"
+                        ):
+                            resolved = await self.graph.resolve_service_principal_name(
+                                tenant_id, client_id, client_secret, tid
+                            )
+                            if resolved:
+                                sp_names[tid.lower()] = resolved
                     for rule in audit_rules:
-                        matched = match_audit_rule(ev, rule)
+                        matched = match_audit_rule(ev, rule, sp_names=sp_names)
                         if matched:
                             self.db.enqueue_notification("audit", rule["id"], ev_id, matched)
 

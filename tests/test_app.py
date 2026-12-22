@@ -352,6 +352,29 @@ def test_audit_matcher():
     }
     assert match_audit_rule(ev_update_app, app_rule) is not None
 
+    # Service Principal Object ID should resolve to displayName when sp_names is provided
+    ev_sp_guid = {
+        "id": "a6",
+        "activityDateTime": "2026-12-22T16:02:54Z",
+        "activityDisplayName": "Remove app role assignment from service principal",
+        "category": "ApplicationManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "icka@icka.in"}},
+        "targetResources": [
+            {"type": "ServicePrincipal", "displayName": "Microsoft Graph"},
+            {"type": "ServicePrincipal", "id": "80ec3703-ca24-4687-881b-30a85b211d70", "displayName": None},
+        ],
+    }
+    res_sp_resolved = match_audit_rule(
+        ev_sp_guid,
+        app_rule,
+        sp_names={"80ec3703-ca24-4687-881b-30a85b211d70": "tempkyishanchu"},
+    )
+    assert res_sp_resolved is not None
+    assert "tempkyishanchu" in res_sp_resolved["target"]
+    assert "80ec3703-ca24-4687-881b-30a85b211d70" not in res_sp_resolved["target"]
+
 
 def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert _format_utc8("2026-12-22T12:56:07Z") == "2026-12-22 20:56:07"
