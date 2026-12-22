@@ -261,9 +261,23 @@ def match_signin_rule(
     if is_success:
         status_text = "成功"
     elif is_ca_blocked:
-        status_text = "被條件式存取阻擋"
+        status_text = "失敗：已被條件式存取封鎖"
+    elif error_code in {50074, 50076}:
+        status_text = "失敗：需進行 MFA 驗證（未完成）"
+    elif error_code == 50079:
+        status_text = "失敗：尚未註冊 MFA"
+    elif error_code == 500121:
+        status_text = "失敗：MFA 驗證未通過"
+    elif error_code == 50126:
+        status_text = "失敗：帳號或密碼錯誤"
+    elif error_code == 50053:
+        status_text = "失敗：帳號已遭鎖定"
+    elif error_code == 50057:
+        status_text = "失敗：帳號已停用"
     else:
-        status_text = f"失敗: {status_obj.get('failureReason') or error_code}"
+        reason = (status_obj.get("failureReason") or "").strip()
+        short_reason = (reason[:42] + "...") if len(reason) > 45 else reason
+        status_text = f"失敗：{short_reason}" if short_reason else f"失敗 ({error_code})"
 
     return {
         "kind": "signin",

@@ -113,21 +113,21 @@ def _format_signin_email(
         status_str = s.get("status", "")
         is_ok = status_str == "成功"
         status_badge = (
-            "<span style='display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#dcfce7;color:#166534;'>成功</span>"
+            "<span style='display:inline-block;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;background:#dcfce7;color:#166534;'>成功</span>"
             if is_ok
-            else f"<span style='display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
+            else f"<span style='display:inline-block;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
         )
         mfa_str = s.get("mfa_status") or "-"
         rows_html.append(
             f"<tr style='background:{bg};'>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_format_utc8(s.get('time', '')))}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;'>{html.escape(s.get('actor', ''))}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(type_label)}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('app', ''))}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('location', ''))}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{html.escape(mfa_str)}</td>"
-            f"<td style='padding:10px;border-bottom:1px solid #e5e7eb;'>{status_badge}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(_format_utc8(s.get('time', '')))}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;'>{html.escape(s.get('actor', ''))}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(type_label)}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('app', ''))}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(s.get('location', ''))}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(mfa_str)}</td>"
+            f"<td style='padding:9px 10px;border-bottom:1px solid #e5e7eb;'>{status_badge}</td>"
             f"</tr>"
         )
     table_html = (
@@ -140,8 +140,8 @@ def _format_signin_email(
         "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>平台</th>"
         "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>來源 IP</th>"
         "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>地區</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>MFA 狀態</th>"
-        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>狀態</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>MFA 狀態</th>"
+        "<th style='padding:10px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>狀態</th>"
         f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
     )
     subtypes = {item["summary"].get("subtype", "") for item in items}
