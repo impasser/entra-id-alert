@@ -1,9 +1,11 @@
 import asyncio
+import base64
 import datetime
 import html
 import logging
+import os
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.config import Settings
 from app.database import Database
@@ -40,33 +42,69 @@ def _format_utc8(iso_str: str) -> str:
         return raw
 
 
+def _load_email_logo_attachment(db_path: str) -> Optional[Dict[str, str]]:
+    """Load logo.png from the persistent data directory (e.g. /data/logo.png) or app/static/logo.png."""
+    candidates = [
+        os.path.join(os.path.dirname(os.path.abspath(db_path)), "logo.png"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "logo.png"),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    b64 = base64.b64encode(f.read()).decode("ascii")
+                return {
+                    "name": "logo.png",
+                    "content_type": "image/png",
+                    "content_b64": b64,
+                    "content_id": "company-logo",
+                }
+            except OSError:
+                logger.warning("Failed to read email logo at %s", path)
+    return None
+
+
 def _wrap_email_card(
     title: str,
     subtitle: str,
     accent_bg: str,
     table_html: str,
+    eyebrow: str = "CSP 帳號安全通知",
+    has_logo: bool = False,
 ) -> str:
-    now_str = datetime.datetime.now(UTC8).strftime("%Y-%m-%d %H:%M:%S (UTC+8)")
+    now_dt = datetime.datetime.now(UTC8)
+    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S (UTC+8)")
+    logo_html = (
+        "<img src='cid:company-logo' alt='Weblink 技術支援部' "
+        "style='max-height:40px;width:auto;display:block;margin:0 auto 10px;' />"
+        if has_logo
+        else ""
+    )
     return (
         "<div style='background:#f3f4f6;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft JhengHei\",sans-serif;color:#1f2937;'>"
         "<div style='max-width:900px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);'>"
         f"<div style='background:{accent_bg};padding:18px 24px;color:#ffffff;'>"
-        f"<div style='font-size:12px;opacity:0.88;letter-spacing:0.4px;'>Microsoft Entra ID 安全監控系統</div>"
+        f"<div style='font-size:12px;opacity:0.88;letter-spacing:0.4px;'>{html.escape(eyebrow)}</div>"
         f"<div style='font-size:18px;font-weight:700;margin-top:4px;'>{html.escape(title)}</div>"
         "</div>"
         "<div style='padding:20px 24px;'>"
         f"<p style='margin:0 0 14px;font-size:14px;color:#374151;line-height:1.5;'>{subtitle}</p>"
         f"{table_html}"
         "</div>"
-        "<div style='background:#f9fafb;border-top:1px solid #e5e7eb;padding:12px 24px;font-size:12px;color:#6b7280;'>"
-        f"發送時間：{now_str} ｜ 此郵件由 Entra ID Alert Monitor 自動發送，請勿直接回覆。"
+        "<div style='background:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 24px;text-align:center;font-size:12px;color:#6b7280;line-height:1.7;'>"
+        f"{logo_html}"
+        f"<div>© {now_dt.year} Weblink International Inc. All rights reserved.</div>"
+        "<div>此郵件由 CSP 自動化安全通知系統發送。</div>"
+        f"<div>This is an automated message. Please do not reply. ｜ 發送時間：{now_str}</div>"
         "</div>"
         "</div>"
         "</div>"
     )
 
 
-def _format_signin_email(rule_name: str, items: List[Dict[str, Any]]) -> str:
+def _format_signin_email(
+    rule_name: str, items: List[Dict[str, Any]], has_logo: bool = False
+) -> str:
     rows_html = []
     for idx, item in enumerate(items):
         s = item["summary"]
@@ -106,17 +144,19 @@ def _format_signin_email(rule_name: str, items: List[Dict[str, Any]]) -> str:
         "<th style='padding:10px;border-bottom:2px solid #e2e8f0;'>狀態</th>"
         f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
     )
-    subtitle = f"您好，監控規則「<b>{html.escape(rule_name)}</b>」偵測到以下 <b>{len(items)} 筆</b>登入活動紀錄："
+    subtitle = f"您好，系統偵測到以下 <b>{len(items)} 筆</b>登入活動紀錄，請確認是否為您本人操作："
     return _wrap_email_card(
-        title=f"登入活動通知：{rule_name}（共 {len(items)} 筆）",
+        title=f"CSP 登入活動通知（共 {len(items)} 筆）",
         subtitle=subtitle,
         accent_bg="linear-gradient(135deg,#1e3a8a,#2563eb)",
         table_html=table_html,
+        eyebrow="CSP 帳號安全通知",
+        has_logo=has_logo,
     )
 
 
 def _format_signin_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
-    lines = [f"<b>[Entra ID 登入通知] {html.escape(rule_name)}</b> (共 {len(items)} 筆)"]
+    lines = [f"<b>[CSP 登入通知] 帳號登入活動提醒</b> (共 {len(items)} 筆)"]
     for item in items[:20]:
         s = item["summary"]
         type_label = SIGNIN_TYPE_LABELS.get(s.get("subtype", ""), s.get("subtype", ""))
@@ -132,7 +172,9 @@ def _format_signin_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _format_audit_email(rule_name: str, items: List[Dict[str, Any]]) -> str:
+def _format_audit_email(
+    rule_name: str, items: List[Dict[str, Any]], has_logo: bool = False
+) -> str:
     rows_html = []
     for idx, item in enumerate(items):
         s = item["summary"]
@@ -165,6 +207,7 @@ def _format_audit_email(rule_name: str, items: List[Dict[str, Any]]) -> str:
         subtitle=subtitle,
         accent_bg="linear-gradient(135deg,#991b1b,#dc2626)",
         table_html=table_html,
+        has_logo=has_logo,
     )
 
 
@@ -283,13 +326,16 @@ class AlertWorker:
                 cc_list = _split_addrs(rule.get("email_cc", ""))
                 tg_list = _split_addrs(rule.get("telegram_chats", ""))
 
+                logo_att = _load_email_logo_attachment(self.settings.db_path)
+                has_logo = logo_att is not None
+
                 if rule_type == "signin":
-                    subject = f"[Entra ID 登入通知] {rule_name} ({len(pending)} 筆)"
-                    email_html = _format_signin_email(rule_name, pending)
+                    subject = f"[CSP 登入通知] 帳號登入活動提醒 (共 {len(pending)} 筆)"
+                    email_html = _format_signin_email(rule_name, pending, has_logo=has_logo)
                     tg_text = _format_signin_telegram(rule_name, pending)
                 else:
                     subject = f"[Entra ID 敏感操作告警] {rule_name} ({len(pending)} 筆)"
-                    email_html = _format_audit_email(rule_name, pending)
+                    email_html = _format_audit_email(rule_name, pending, has_logo=has_logo)
                     tg_text = _format_audit_telegram(rule_name, pending)
 
                 try:
@@ -303,6 +349,7 @@ class AlertWorker:
                             cc_list,
                             subject,
                             email_html,
+                            inline_attachments=[logo_att] if logo_att else None,
                         )
                     if tg_list and cfg["telegram_bot_token"]:
                         tg_errs = await send_telegram_messages(

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.matcher import match_audit_rule, match_signin_rule
-from app.worker import _format_signin_email, _format_utc8
+from app.worker import _format_signin_email, _format_utc8, _load_email_logo_attachment
 
 
 def _make_test_client():
@@ -213,6 +213,32 @@ def test_audit_matcher():
     assert res is not None
     assert "新增金鑰 / 憑證" in res["reasons"]
 
+    # Add member to role should resolve Role.DisplayName instead of raw Role GUID
+    ev_role = {
+        "id": "a2",
+        "activityDateTime": "2026-12-22T13:45:48Z",
+        "activityDisplayName": "Add member to role",
+        "category": "RoleManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "icka@icka.in"}},
+        "targetResources": [
+            {
+                "type": "User",
+                "userPrincipalName": "2019@icka.in",
+                "modifiedProperties": [
+                    {"displayName": "Role.DisplayName", "oldValue": None, "newValue": '"Global Administrator"'}
+                ],
+            },
+            {"type": "Role", "id": "e8a5ad21-59da-4b28-8911-9a109cea8efc", "displayName": None},
+        ],
+    }
+    res_role = match_audit_rule(ev_role, rule)
+    assert res_role is not None
+    assert "2019@icka.in" in res_role["target"]
+    assert "角色: Global Administrator" in res_role["target"]
+    assert "e8a5ad21-59da-4b28-8911-9a109cea8efc" not in res_role["target"]
+
 
 def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert _format_utc8("2026-12-22T12:56:07Z") == "2026-12-22 20:56:07"
@@ -250,3 +276,18 @@ def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     assert "MFA 狀態" in html_body
     assert "已通過 (Authenticator App 推播)" in html_body
     assert "觸發條件" not in html_body
+    assert "icka帳號監控" not in html_body
+    assert "CSP 登入活動通知" in html_body
+    assert "此郵件由 CSP 自動化安全通知系統發送。" in html_body
+    assert "cid:company-logo" not in html_body
+
+    # When logo.png exists alongside DB_PATH (e.g. /data/logo.png), it loads as inline CID attachment
+    tmpdir = tempfile.mkdtemp()
+    logo_path = os.path.join(tmpdir, "logo.png")
+    with open(logo_path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\nfake")
+    att = _load_email_logo_attachment(os.path.join(tmpdir, "entra_alert.db"))
+    assert att is not None
+    assert att["content_id"] == "company-logo"
+    html_with_logo = _format_signin_email("icka帳號監控", [{"summary": summary}], has_logo=True)
+    assert "cid:company-logo" in html_with_logo

@@ -248,12 +248,32 @@ def match_audit_rule(
     ).get("appId")
     actor = user_actor or app_actor or "System"
 
-    # Extract target
+    # Extract target (prefer human-readable role names from modifiedProperties over raw Role GUIDs)
     targets = event.get("targetResources") or []
-    target_names = [
-        t.get("userPrincipalName") or t.get("displayName") or t.get("id") or ""
-        for t in targets
-    ]
+    role_names: List[str] = []
+    for t in targets:
+        for prop in t.get("modifiedProperties") or []:
+            pname = (prop.get("displayName") or "").strip().lower()
+            if pname in {"role.displayname", "roledefinition.displayname"}:
+                val = (prop.get("newValue") or prop.get("oldValue") or "").strip().strip('"')
+                if val and val not in role_names:
+                    role_names.append(val)
+
+    target_names: List[str] = []
+    for t in targets:
+        t_type = (t.get("type") or "").strip().lower()
+        name = t.get("userPrincipalName") or t.get("displayName")
+        if name:
+            target_names.append(name)
+        elif t_type == "role" and role_names:
+            continue
+        elif t.get("id"):
+            target_names.append(t["id"])
+
+    for rname in role_names:
+        if rname not in target_names:
+            target_names.append(f"角色: {rname}")
+
     target_str = ", ".join(x for x in target_names if x) or "-"
 
     return {

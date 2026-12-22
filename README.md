@@ -46,3 +46,14 @@ docker compose up -d --build
 ```
 
 啟動後訪問 `http://localhost:8000<你的ADMIN_PATH>` 登入設定即可（訪問 `http://localhost:8000/` 會直接回傳 `404`）。
+
+## 自訂通知信底部 Logo（選用）
+
+通知信頁尾支援內嵌（CID）公司 Logo，程式會依序自動尋找以下路徑的 `logo.png`（若皆不存在則僅顯示純文字頁尾）：
+
+1. **持久化資料目錄（推薦，不需將 Logo 放進 Git Repo）**：與 `DB_PATH` 同目錄下的 `logo.png`（Docker 預設為 **`/data/logo.png`**）。
+   ```bash
+   # 將本機的 logo.png 直接複製進執行中的容器 /data 目錄（立即生效，不需重啟）
+   docker cp logo.png entra-id-alert:/data/logo.png
+   ```
+2. **專案內建靜態路徑**：若希望隨映像檔一起打包，也可將圖片放至專案的 **`app/static/logo.png`**。

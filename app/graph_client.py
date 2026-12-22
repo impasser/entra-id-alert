@@ -123,6 +123,7 @@ class GraphClient:
         cc_emails: List[str],
         subject: str,
         html_body: str,
+        inline_attachments: Optional[List[Dict[str, str]]] = None,
     ) -> None:
         if not sender_mailbox or not to_emails:
             return
@@ -136,6 +137,18 @@ class GraphClient:
         if cc_emails:
             message["ccRecipients"] = [
                 {"emailAddress": {"address": addr}} for addr in cc_emails
+            ]
+        if inline_attachments:
+            message["attachments"] = [
+                {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    "name": att["name"],
+                    "contentType": att["content_type"],
+                    "contentBytes": att["content_b64"],
+                    "isInline": True,
+                    "contentId": att["content_id"],
+                }
+                for att in inline_attachments
             ]
 
         async with httpx.AsyncClient(timeout=20.0) as client:
