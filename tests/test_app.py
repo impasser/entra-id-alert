@@ -1,0 +1,169 @@
+import os
+import tempfile
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+from app.matcher import match_audit_rule, match_signin_rule
+
+
+def _make_test_client():
+    tmpdir = tempfile.mkdtemp()
+    settings = Settings(
+        admin_path="/secret-console",
+        admin_username="secadmin",
+        admin_password="SuperSecretPassword123!",
+        app_secret_key="unit-test-secret-key-32-bytes-long!!",
+        db_path=os.path.join(tmpdir, "test.db"),
+        poll_interval_seconds=120,
+        lookback_minutes=15,
+        retention_hours=24,
+        port=8000,
+    )
+    app = create_app(settings)
+    return TestClient(app)
+
+
+def test_custom_admin_path_and_secret_masking():
+    with _make_test_client() as client:
+        # Default root must return 404
+        assert client.get("/").status_code == 404
+        assert client.get("/admin").status_code == 404
+
+        # Custom path returns login page
+        r = client.get("/secret-console")
+        assert r.status_code == 200
+        assert "管理員帳號與密碼" in r.text
+
+        # Unauthenticated API call blocked
+        assert client.get("/secret-console/api/state").status_code == 401
+
+        # Wrong login rejected
+        assert (
+            client.post(
+                "/secret-console/login",
+                json={"username": "secadmin", "password": "wrong"},
+            ).status_code
+            == 401
+        )
+
+        # Valid login succeeds
+        login_res = client.post(
+            "/secret-console/login",
+            json={"username": "secadmin", "password": "SuperSecretPassword123!"},
+        )
+        assert login_res.status_code == 200
+
+        # Save secrets
+        save_res = client.post(
+            "/secret-console/api/settings",
+            json={
+                "tenant_id": "t-123",
+                "client_id": "c-456",
+                "client_secret": "very-sensitive-secret-value",
+                "telegram_bot_token": "99999:AAABBBCCC",
+                "sender_mailbox": "alert@example.com",
+                "secret_expires_at": "2027-01-01",
+                "secret_notify_days": 14,
+            },
+        )
+        assert save_res.status_code == 200
+
+        # Public state must NEVER leak secrets
+        state = client.get("/secret-console/api/state").json()
+        assert state["settings"]["has_client_secret"] is True
+        assert state["settings"]["has_telegram_token"] is True
+        assert "very-sensitive-secret-value" not in str(state)
+        assert "99999:AAABBBCCC" not in str(state)
+
+        # Create & list signin rule
+        rule_res = client.post(
+            "/secret-console/api/signin-rules",
+            json={
+                "name": "Admin Monitor",
+                "accounts": "admin@example.com",
+                "platforms": "Partner Center, Azure CLI",
+                "include_interactive": True,
+                "notify_success": True,
+                "notify_failure": True,
+                "notify_non_tw": True,
+                "digest_interval_minutes": 10,
+                "email_to": "soc@example.com, lead@example.com",
+                "cc": "",
+                "telegram_chats": "-100111,-100222",
+            },
+        )
+        assert rule_res.status_code == 200
+        state2 = client.get("/secret-console/api/state").json()
+        assert len(state2["signin_rules"]) == 1
+
+
+def test_signin_matcher_scenarios():
+    rule = {
+        "enabled": 1,
+        "accounts": "alice@example.com, bob@example.com",
+        "platforms": "Partner Center, Azure CLI",
+        "include_interactive": 1,
+        "include_non_interactive": 0,
+        "include_service_principal": 1,
+        "notify_success": 1,
+        "notify_failure": 0,
+        "notify_non_tw": 1,
+    }
+    ev_match = {
+        "id": "e1",
+        "createdDateTime": "2026-12-22T08:00:00Z",
+        "userPrincipalName": "alice@example.com",
+        "appDisplayName": "Azure CLI",
+        "signInEventTypes": ["interactiveUser"],
+        "ipAddress": "1.2.3.4",
+        "location": {"countryOrRegion": "JP", "city": "Tokyo"},
+        "status": {"errorCode": 0},
+    }
+    res = match_signin_rule(ev_match, rule)
+    assert res is not None
+    assert "登入成功" in res["reasons"]
+    assert "非台灣登入 (JP)" in res["reasons"]
+
+    # Wrong platform should not match
+    ev_wrong_plat = {**ev_match, "appDisplayName": "Teams"}
+    assert match_signin_rule(ev_wrong_plat, rule) is None
+
+    # Service principal non-TW
+    sp_rule = {**rule, "accounts": "*", "platforms": ""}
+    ev_sp = {
+        "id": "e2",
+        "createdDateTime": "2026-12-22T08:05:00Z",
+        "servicePrincipalName": "MyDaemonApp",
+        "appId": "app-1",
+        "appDisplayName": "MyDaemonApp",
+        "signInEventTypes": ["servicePrincipal"],
+        "ipAddress": "8.8.8.8",
+        "location": {"countryOrRegion": "US", "city": "Ashburn"},
+        "status": {"errorCode": 0},
+    }
+    res_sp = match_signin_rule(ev_sp, sp_rule)
+    assert res_sp is not None
+    assert res_sp["subtype"] == "service_principal"
+    assert "非台灣登入 (US)" in res_sp["reasons"]
+
+
+def test_audit_matcher():
+    rule = {
+        "enabled": 1,
+        "categories": ["key_secret", "role"],
+        "custom_keywords": "invite external",
+    }
+    ev_secret = {
+        "id": "a1",
+        "activityDateTime": "2026-12-22T09:00:00Z",
+        "activityDisplayName": "Update application – Certificates and secrets management",
+        "category": "ApplicationManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "admin@example.com"}},
+        "targetResources": [{"displayName": "HR-App"}],
+    }
+    res = match_audit_rule(ev_secret, rule)
+    assert res is not None
+    assert "新增金鑰 / 憑證" in res["reasons"]

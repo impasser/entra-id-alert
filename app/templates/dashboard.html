@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Entra ID Alert Monitor - 管理控制台</title>
+  <style>
+    :root {
+      --bg: #0b1120; --card: #111827; --card2: #1e293b; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --primary: #3b82f6; --primary-h: #2563eb;
+      --ok: #10b981; --warn: #f59e0b; --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); padding: 20px;
+    }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .stat .label { font-size: 12px; color: var(--muted); }
+    .stat .val { font-size: 18px; font-weight: 700; margin-top: 4px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; margin-bottom: 20px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input[type="text"], input[type="password"], input[type="number"], input[type="date"] {
+      width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); font-size: 13px;
+    }
+    .checks { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0; }
+    .checks label { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; cursor: pointer; margin: 0; }
+    .btn {
+      padding: 8px 14px; border: none; border-radius: 7px; font-size: 13px;
+      font-weight: 600; cursor: pointer; background: var(--primary); color: #fff;
+    }
+    .btn:hover { background: var(--primary-h); }
+    .btn-sec { background: var(--card2); border: 1px solid var(--border); }
+    .btn-sec:hover { background: #334155; }
+    .btn-danger { background: var(--danger); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    }
+    .badge-ok { background: rgba(16,185,129,.18); color: var(--ok); }
+    .badge-warn { background: rgba(245,158,11,.18); color: var(--warn); }
+    .badge-err { background: rgba(239,68,68,.18); color: var(--danger); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .row-actions { display: flex; gap: 6px; }
+    .msg { font-size: 13px; margin-top: 10px; color: var(--ok); }
+    .msg.err { color: var(--danger); }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
+      align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto;
+    }
+    .modal h3 { margin: 0 0 14px; font-size: 16px; }
+    .flex-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Entra ID 安全監控與告警控制台</h1>
+      <div class="hint" id="pollMeta">載入中...</div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-sec" onclick="pollNow()">立即輪詢一次</button>
+      <button class="btn btn-sec" onclick="logout()">登出</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stat"><div class="label">輪詢狀態</div><div class="val" id="stStatus">-</div></div>
+    <div class="stat"><div class="label">上次輪詢 (UTC)</div><div class="val" id="stLastPoll" style="font-size:14px;">-</div></div>
+    <div class="stat"><div class="label">待發送佇列 / 去重快取</div><div class="val" id="stQueue">-</div></div>
+    <div class="stat"><div class="label">金鑰到期倒數</div><div class="val" id="stExpiry">-</div></div>
+  </div>
+  <div id="stError" class="msg err" style="margin-bottom:14px;"></div>
+
+  <!-- 1. 金鑰與全域設定 -->
+  <div class="card">
+    <h2>
+      <span>1. Entra ID 金鑰、到期提醒與 Telegram 設定</span>
+      <span id="secretBadges"></span>
+    </h2>
+    <div class="form-grid">
+      <div>
+        <label>Tenant ID (租用戶 ID)</label>
+        <input type="text" id="tenant_id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+      </div>
+      <div>
+        <label>Client ID (應用程式 ID)</label>
+        <input type="text" id="client_id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+      </div>
+      <div>
+        <label>Client Secret (密碼 — 儲存後無法回讀)</label>
+        <input type="password" id="client_secret" placeholder="留空表示維持目前金鑰" autocomplete="new-password" />
+      </div>
+      <div>
+        <label>寄件專用信箱 (Exchange RBAC 限縮信箱)</label>
+        <input type="text" id="sender_mailbox" placeholder="entra-alert@yourdomain.com" />
+      </div>
+      <div>
+        <label>Client Secret 到期日</label>
+        <input type="date" id="secret_expires_at" />
+      </div>
+      <div>
+        <label>到期前幾天開始提醒</label>
+        <input type="number" id="secret_notify_days" min="1" value="14" />
+      </div>
+      <div>
+        <label>金鑰到期提醒 Email (逗號分隔)</label>
+        <input type="text" id="secret_notify_emails" placeholder="it@yourdomain.com, sec@yourdomain.com" />
+      </div>
+      <div>
+        <label>金鑰到期提醒 Telegram Chat IDs (逗號分隔)</label>
+        <input type="text" id="secret_notify_tg_chats" placeholder="-100123456789" />
+      </div>
+      <div>
+        <label>Telegram Bot Token (儲存後無法回讀)</label>
+        <input type="password" id="telegram_bot_token" placeholder="留空表示維持目前 Token" autocomplete="new-password" />
+      </div>
+    </div>
+
+    <div style="margin-top:14px;">
+      <label>全域啟用監控項目</label>
+      <div class="checks">
+        <label><input type="checkbox" id="monitor_interactive" /> 互動式登入 (Interactive)</label>
+        <label><input type="checkbox" id="monitor_non_interactive" /> 非互動式登入 (Non-Interactive)</label>
+        <label><input type="checkbox" id="monitor_service_principal" /> 應用程式調用登入 (Service Principal / 非台灣IP)</label>
+        <label><input type="checkbox" id="monitor_audits" /> 敏感操作稽核 (Directory Audits)</label>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+      <button class="btn" onclick="saveSettings()">儲存全域設定</button>
+      <button class="btn btn-sec" onclick="testGraph()">測試 Graph 連線與權限</button>
+      <button class="btn btn-sec" onclick="openTestNotify()">測試寄信 / Telegram</button>
+    </div>
+    <div class="msg" id="settingsMsg"></div>
+  </div>
+
+  <!-- 2. 登入監控規則 -->
+  <div class="card">
+    <h2>
+      <span>2. 登入監控規則 (帳號 / 平台 / 情景 / 彙整頻率)</span>
+      <button class="btn btn-sm" onclick="openSigninModal()">+ 新增登入規則</button>
+    </h2>
+    <div class="hint">可針對不同使用者設定不同通知情景與彙整頻率（例如：一般人只勾登入成功、每60分鐘彙整；管理員3個全勾、每0或10分鐘通知）。</div>
+    <table>
+      <thead>
+        <tr>
+          <th>規則名稱</th><th>監控帳號 / 平台</th><th>類型 / 情景</th><th>頻率</th><th>通知對象</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="signinTbody"></tbody>
+    </table>
+  </div>
+
+  <!-- 3. 敏感操作監控規則 -->
+  <div class="card">
+    <h2>
+      <span>3. 敏感操作監控規則 (建立金鑰 / 應用程式 / MFA / 角色提權)</span>
+      <button class="btn btn-sm" onclick="openAuditModal()">+ 新增敏感操作規則</button>
+    </h2>
+    <table>
+      <thead>
+        <tr>
+          <th>規則名稱</th><th>監控類別 / 關鍵字</th><th>頻率</th><th>通知對象</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="auditTbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Sign-in Rule Modal -->
+<div class="modal-backdrop" id="signinModal">
+  <div class="modal">
+    <h3 id="signinModalTitle">新增登入規則</h3>
+    <input type="hidden" id="sr_id" />
+    <div class="form-grid">
+      <div><label>規則名稱</label><input type="text" id="sr_name" placeholder="例如：高權限管理員監控" /></div>
+      <div><label>彙整通知頻率 (分鐘，0=即時)</label><input type="number" id="sr_digest" min="0" value="10" /></div>
+      <div><label>監控帳號 / App (逗號分隔，* 代表全部)</label><input type="text" id="sr_accounts" value="*" /></div>
+      <div><label>登入平台關鍵字 (逗號分隔，留空=全部)</label><input type="text" id="sr_platforms" placeholder="Partner Center, Azure CLI, Microsoft 365" /></div>
+    </div>
+    <label style="margin-top:10px;">監控登入類型</label>
+    <div class="checks">
+      <label><input type="checkbox" id="sr_int" checked /> 互動式</label>
+      <label><input type="checkbox" id="sr_nonint" /> 非互動式</label>
+      <label><input type="checkbox" id="sr_sp" /> 應用程式 (Service Principal)</label>
+    </div>
+    <label>觸發通知情景</label>
+    <div class="checks">
+      <label><input type="checkbox" id="sr_ok" checked /> 登入成功</label>
+      <label><input type="checkbox" id="sr_fail" /> 登入失敗</label>
+      <label><input type="checkbox" id="sr_nontw" /> 非台灣 IP 登入</label>
+      <label><input type="checkbox" id="sr_enabled" checked /> 啟用此規則</label>
+    </div>
+    <div class="form-grid">
+      <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="sr_to" /></div>
+      <div><label>Email CC (逗號分隔)</label><input type="text" id="sr_cc" /></div>
+      <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="sr_tg" /></div>
+    </div>
+    <div class="flex-end">
+      <button class="btn btn-sec" onclick="closeModal('signinModal')">取消</button>
+      <button class="btn" onclick="saveSigninRule()">儲存規則</button>
+    </div>
+  </div>
+</div>
+
+<!-- Audit Rule Modal -->
+<div class="modal-backdrop" id="auditModal">
+  <div class="modal">
+    <h3 id="auditModalTitle">新增敏感操作規則</h3>
+    <input type="hidden" id="ar_id" />
+    <div class="form-grid">
+      <div><label>規則名稱</label><input type="text" id="ar_name" placeholder="例如：高風險異動即時告警" /></div>
+      <div><label>彙整通知頻率 (分鐘，0=即時)</label><input type="number" id="ar_digest" min="0" value="0" /></div>
+    </div>
+    <label style="margin-top:10px;">監控敏感操作類別</label>
+    <div class="checks">
+      <label><input type="checkbox" class="ar-cat" value="mfa" checked /> MFA / 密碼驗證異動</label>
+      <label><input type="checkbox" class="ar-cat" value="role" checked /> 角色指派 / 群組提權</label>
+      <label><input type="checkbox" class="ar-cat" value="key_secret" checked /> 建立新金鑰 / 憑證</label>
+      <label><input type="checkbox" class="ar-cat" value="app" checked /> 建立 / 授權應用程式</label>
+      <label><input type="checkbox" class="ar-cat" value="conditional_access" checked /> 條件式存取 / 安全政策</label>
+    </div>
+    <div class="form-grid">
+      <div><label>自訂動作關鍵字 (逗號分隔，選填)</label><input type="text" id="ar_kw" placeholder="Invite external user" /></div>
+      <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="ar_to" /></div>
+      <div><label>Email CC (逗號分隔)</label><input type="text" id="ar_cc" /></div>
+      <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ar_tg" /></div>
+    </div>
+    <div class="checks"><label><input type="checkbox" id="ar_enabled" checked /> 啟用此規則</label></div>
+    <div class="flex-end">
+      <button class="btn btn-sec" onclick="closeModal('auditModal')">取消</button>
+      <button class="btn" onclick="saveAuditRule()">儲存規則</button>
+    </div>
+  </div>
+</div>
+
+<!-- Test Notify Modal -->
+<div class="modal-backdrop" id="testNotifyModal">
+  <div class="modal">
+    <h3>測試發送通知</h3>
+    <div class="form-grid">
+      <div><label>測試 Email 收件者 (逗號分隔)</label><input type="text" id="tn_email" /></div>
+      <div><label>測試 Telegram Chat IDs (逗號分隔)</label><input type="text" id="tn_tg" /></div>
+    </div>
+    <div class="msg" id="tn_result"></div>
+    <div class="flex-end">
+      <button class="btn btn-sec" onclick="closeModal('testNotifyModal')">關閉</button>
+      <button class="btn" onclick="sendTestNotify()">發送測試</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const BASE = "__ADMIN_PATH__";
+let STATE = null;
+
+async function api(path, method="GET", body=null) {
+  const opts = { method, headers: {} };
+  if (body !== null) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(`${BASE}${path}`, opts);
+  if (res.status === 401) { location.reload(); return null; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  return data;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+async function loadState() {
+  STATE = await api("/api/state");
+  if (!STATE) return;
+  const s = STATE.settings;
+  const st = STATE.stats;
+
+  document.getElementById("pollMeta").textContent =
+    `輪詢間隔: ${STATE.poll_interval_seconds}s | 回溯視窗: ${STATE.lookback_minutes}m | 去重保留: ${STATE.retention_hours}h`;
+  document.getElementById("stStatus").textContent = st.last_status || "-";
+  document.getElementById("stLastPoll").textContent = st.last_poll_at || "尚未執行";
+  document.getElementById("stQueue").textContent = `${st.pending_count} / ${st.seen_cache_count}`;
+  document.getElementById("stError").textContent = st.last_error ? `最近錯誤: ${st.last_error}` : "";
+
+  if (s.secret_expires_at) {
+    const days = Math.ceil((new Date(s.secret_expires_at) - new Date()) / 86400000);
+    document.getElementById("stExpiry").textContent = days >= 0 ? `剩 ${days} 天` : `已過期 ${Math.abs(days)} 天`;
+  } else {
+    document.getElementById("stExpiry").textContent = "未設定";
+  }
+
+  document.getElementById("secretBadges").innerHTML =
+    `<span class="badge ${s.has_client_secret ? 'badge-ok' : 'badge-warn'}">Client Secret: ${s.has_client_secret ? '已加密儲存' : '未設定'}</span> ` +
+    `<span class="badge ${s.has_telegram_token ? 'badge-ok' : 'badge-warn'}">TG Token: ${s.has_telegram_token ? '已加密儲存' : '未設定'}</span>`;
+
+  document.getElementById("tenant_id").value = s.tenant_id || "";
+  document.getElementById("client_id").value = s.client_id || "";
+  document.getElementById("client_secret").value = "";
+  document.getElementById("sender_mailbox").value = s.sender_mailbox || "";
+  document.getElementById("secret_expires_at").value = s.secret_expires_at || "";
+  document.getElementById("secret_notify_days").value = s.secret_notify_days || 14;
+  document.getElementById("secret_notify_emails").value = s.secret_notify_emails || "";
+  document.getElementById("secret_notify_tg_chats").value = s.secret_notify_tg_chats || "";
+  document.getElementById("telegram_bot_token").value = "";
+
+  document.getElementById("monitor_interactive").checked = s.monitor_interactive;
+  document.getElementById("monitor_non_interactive").checked = s.monitor_non_interactive;
+  document.getElementById("monitor_service_principal").checked = s.monitor_service_principal;
+  document.getElementById("monitor_audits").checked = s.monitor_audits;
+
+  renderSigninRules();
+  renderAuditRules();
+}
+
+function renderSigninRules() {
+  const tb = document.getElementById("signinTbody");
+  tb.innerHTML = STATE.signin_rules.map(r => {
+    const types = [
+      r.include_interactive ? "互動" : "",
+      r.include_non_interactive ? "非互動" : "",
+      r.include_service_principal ? "App" : ""
+    ].filter(Boolean).join("/");
+    const scen = [
+      r.notify_success ? "成功" : "",
+      r.notify_failure ? "失敗" : "",
+      r.notify_non_tw ? "非TW" : ""
+    ].filter(Boolean).join(", ");
+    return `<tr>
+      <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
+      <td>帳號: ${esc(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}</td>
+      <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
+      <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
+      <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
+      <td class="row-actions">
+        <button class="btn btn-sec btn-sm" onclick="openSigninModal(${r.id})">編輯</button>
+        <button class="btn btn-danger btn-sm" onclick="delRule('signin', ${r.id})">刪除</button>
+      </td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="6" style="color:var(--muted);">尚未建立登入監控規則</td></tr>`;
+}
+
+function renderAuditRules() {
+  const tb = document.getElementById("auditTbody");
+  tb.innerHTML = STATE.audit_rules.map(r => `<tr>
+    <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
+    <td>類別: ${esc((r.categories||[]).join(', '))}<br>關鍵字: ${esc(r.custom_keywords || '-')}</td>
+    <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
+    <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
+    <td class="row-actions">
+      <button class="btn btn-sec btn-sm" onclick="openAuditModal(${r.id})">編輯</button>
+      <button class="btn btn-danger btn-sm" onclick="delRule('audit', ${r.id})">刪除</button>
+    </td>
+  </tr>`).join("") || `<tr><td colspan="5" style="color:var(--muted);">尚未建立敏感操作規則</td></tr>`;
+}
+
+async function saveSettings() {
+  const msg = document.getElementById("settingsMsg");
+  msg.className = "msg"; msg.textContent = "儲存中...";
+  try {
+    await api("/api/settings", "POST", {
+      tenant_id: document.getElementById("tenant_id").value,
+      client_id: document.getElementById("client_id").value,
+      client_secret: document.getElementById("client_secret").value,
+      sender_mailbox: document.getElementById("sender_mailbox").value,
+      secret_expires_at: document.getElementById("secret_expires_at").value,
+      secret_notify_days: Number(document.getElementById("secret_notify_days").value || 14),
+      secret_notify_emails: document.getElementById("secret_notify_emails").value,
+      secret_notify_tg_chats: document.getElementById("secret_notify_tg_chats").value,
+      telegram_bot_token: document.getElementById("telegram_bot_token").value,
+      monitor_interactive: document.getElementById("monitor_interactive").checked,
+      monitor_non_interactive: document.getElementById("monitor_non_interactive").checked,
+      monitor_service_principal: document.getElementById("monitor_service_principal").checked,
+      monitor_audits: document.getElementById("monitor_audits").checked
+    });
+    msg.textContent = "已儲存設定！";
+    await loadState();
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = e.message;
+  }
+}
+
+async function testGraph() {
+  const msg = document.getElementById("settingsMsg");
+  msg.className = "msg"; msg.textContent = "測試連線中...";
+  try {
+    const r = await api("/api/test-graph", "POST");
+    msg.textContent = `Token 成功 | SignIns: ${r.signins_ok ? 'OK' : r.signins_status + ' ' + r.signins_error} | Audits: ${r.audits_ok ? 'OK' : r.audits_status + ' ' + r.audits_error}`;
+    if (!r.signins_ok || !r.audits_ok) msg.className = "msg err";
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = e.message;
+  }
+}
+
+function openTestNotify() {
+  document.getElementById("tn_result").textContent = "";
+  document.getElementById("testNotifyModal").style.display = "flex";
+}
+
+async function sendTestNotify() {
+  const el = document.getElementById("tn_result");
+  el.className = "msg"; el.textContent = "發送中...";
+  try {
+    const r = await api("/api/test-notify", "POST", {
+      email_to: document.getElementById("tn_email").value,
+      telegram_chats: document.getElementById("tn_tg").value
+    });
+    el.textContent = `Email: ${r.email} | Telegram: ${r.telegram}`;
+  } catch (e) {
+    el.className = "msg err"; el.textContent = e.message;
+  }
+}
+
+function openSigninModal(id=null) {
+  const r = id ? STATE.signin_rules.find(x => x.id === id) : null;
+  document.getElementById("signinModalTitle").textContent = r ? "編輯登入規則" : "新增登入規則";
+  document.getElementById("sr_id").value = r ? r.id : "";
+  document.getElementById("sr_name").value = r ? r.name : "";
+  document.getElementById("sr_digest").value = r ? r.digest_interval_minutes : 10;
+  document.getElementById("sr_accounts").value = r ? r.accounts : "*";
+  document.getElementById("sr_platforms").value = r ? r.platforms : "";
+  document.getElementById("sr_int").checked = r ? !!r.include_interactive : true;
+  document.getElementById("sr_nonint").checked = r ? !!r.include_non_interactive : false;
+  document.getElementById("sr_sp").checked = r ? !!r.include_service_principal : false;
+  document.getElementById("sr_ok").checked = r ? !!r.notify_success : true;
+  document.getElementById("sr_fail").checked = r ? !!r.notify_failure : false;
+  document.getElementById("sr_nontw").checked = r ? !!r.notify_non_tw : false;
+  document.getElementById("sr_enabled").checked = r ? !!r.enabled : true;
+  document.getElementById("sr_to").value = r ? r.email_to : "";
+  document.getElementById("sr_cc").value = r ? r.email_cc : "";
+  document.getElementById("sr_tg").value = r ? r.telegram_chats : "";
+  document.getElementById("signinModal").style.display = "flex";
+}
+
+async function saveSigninRule() {
+  const id = document.getElementById("sr_id").value;
+  const body = {
+    name: document.getElementById("sr_name").value || "未命名規則",
+    enabled: document.getElementById("sr_enabled").checked,
+    accounts: document.getElementById("sr_accounts").value || "*",
+    platforms: document.getElementById("sr_platforms").value,
+    include_interactive: document.getElementById("sr_int").checked,
+    include_non_interactive: document.getElementById("sr_nonint").checked,
+    include_service_principal: document.getElementById("sr_sp").checked,
+    notify_success: document.getElementById("sr_ok").checked,
+    notify_failure: document.getElementById("sr_fail").checked,
+    notify_non_tw: document.getElementById("sr_nontw").checked,
+    digest_interval_minutes: Number(document.getElementById("sr_digest").value || 0),
+    email_to: document.getElementById("sr_to").value,
+    email_cc: document.getElementById("sr_cc").value,
+    telegram_chats: document.getElementById("sr_tg").value
+  };
+  if (id) await api(`/api/signin-rules/${id}`, "PUT", body);
+  else await api("/api/signin-rules", "POST", body);
+  closeModal("signinModal");
+  await loadState();
+}
+
+function openAuditModal(id=null) {
+  const r = id ? STATE.audit_rules.find(x => x.id === id) : null;
+  document.getElementById("auditModalTitle").textContent = r ? "編輯敏感操作規則" : "新增敏感操作規則";
+  document.getElementById("ar_id").value = r ? r.id : "";
+  document.getElementById("ar_name").value = r ? r.name : "";
+  document.getElementById("ar_digest").value = r ? r.digest_interval_minutes : 0;
+  document.getElementById("ar_kw").value = r ? r.custom_keywords : "";
+  document.getElementById("ar_to").value = r ? r.email_to : "";
+  document.getElementById("ar_cc").value = r ? r.email_cc : "";
+  document.getElementById("ar_tg").value = r ? r.telegram_chats : "";
+  document.getElementById("ar_enabled").checked = r ? !!r.enabled : true;
+  const cats = r ? (r.categories || []) : ["mfa","role","key_secret","app","conditional_access"];
+  document.querySelectorAll(".ar-cat").forEach(cb => { cb.checked = cats.includes(cb.value); });
+  document.getElementById("auditModal").style.display = "flex";
+}
+
+async function saveAuditRule() {
+  const id = document.getElementById("ar_id").value;
+  const cats = Array.from(document.querySelectorAll(".ar-cat:checked")).map(c => c.value);
+  const body = {
+    name: document.getElementById("ar_name").value || "敏感操作告警",
+    enabled: document.getElementById("ar_enabled").checked,
+    categories: cats,
+    custom_keywords: document.getElementById("ar_kw").value,
+    digest_interval_minutes: Number(document.getElementById("ar_digest").value || 0),
+    email_to: document.getElementById("ar_to").value,
+    email_cc: document.getElementById("ar_cc").value,
+    telegram_chats: document.getElementById("ar_tg").value
+  };
+  if (id) await api(`/api/audit-rules/${id}`, "PUT", body);
+  else await api("/api/audit-rules", "POST", body);
+  closeModal("auditModal");
+  await loadState();
+}
+
+async function delRule(type, id) {
+  if (!confirm("確定刪除此規則？")) return;
+  await api(`/api/${type}-rules/${id}`, "DELETE");
+  await loadState();
+}
+
+async function pollNow() {
+  await api("/api/poll-now", "POST");
+  await loadState();
+}
+
+async function logout() {
+  await api("/logout", "POST");
+  location.reload();
+}
+
+function closeModal(id) { document.getElementById(id).style.display = "none"; }
+
+loadState();
+setInterval(loadState, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+services:
+  entra-id-alert:
+    build: .
+    container_name: entra-id-alert
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      ADMIN_PATH: "${ADMIN_PATH:-/entra-monitor-admin}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD}"
+      APP_SECRET_KEY: "${APP_SECRET_KEY:?Please set APP_SECRET_KEY}"
+      DB_PATH: "/data/entra_alert.db"
+      POLL_INTERVAL_SECONDS: "${POLL_INTERVAL_SECONDS:-120}"
+      LOOKBACK_MINUTES: "${LOOKBACK_MINUTES:-15}"
+      RETENTION_HOURS: "${RETENTION_HOURS:-24}"
+    volumes:
+      - entra_alert_data:/data
+
+volumes:
+  entra_alert_data:

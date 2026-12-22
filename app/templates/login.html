@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Entra ID Monitor - 管理員登入</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --primary: #3b82f6; --primary-h: #2563eb;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      display: flex; align-items: center; justify-content: center; min-height: 100vh;
+    }
+    .card {
+      width: 100%; max-width: 380px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px; padding: 28px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+    label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--muted); }
+    input {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text);
+      margin-bottom: 14px; font-size: 14px;
+    }
+    button {
+      width: 100%; padding: 10px; border: none; border-radius: 8px;
+      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--primary-h); }
+    .err { color: var(--danger); font-size: 13px; margin-top: 10px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Entra ID 安全監控後台</h1>
+    <p>請輸入管理員帳號與密碼</p>
+    <form id="loginForm">
+      <label>帳號</label>
+      <input type="text" id="username" required autocomplete="username" />
+      <label>密碼</label>
+      <input type="password" id="password" required autocomplete="current-password" />
+      <button type="submit">登入</button>
+      <div class="err" id="err"></div>
+    </form>
+  </div>
+  <script>
+    const BASE = "__ADMIN_PATH__";
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("err");
+      errEl.textContent = "";
+      const res = await fetch(`${BASE}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("username").value,
+          password: document.getElementById("password").value
+        })
+      });
+      if (res.ok) {
+        location.reload();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        errEl.textContent = data.detail || "登入失敗";
+      }
+    });
+  </script>
+</body>
+</html>

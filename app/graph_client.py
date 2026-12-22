@@ -1,0 +1,174 @@
+import asyncio
+import time
+from typing import Any, Dict, List, Optional, Tuple
+import httpx
+
+
+class GraphClient:
+    """Microsoft Graph API client using OAuth2 Client Credentials."""
+
+    def __init__(self) -> None:
+        self._token: Optional[str] = None
+        self._token_expires_at: float = 0.0
+        self._token_fingerprint: Tuple[str, str, str] = ("", "", "")
+
+    async def get_access_token(
+        self, tenant_id: str, client_id: str, client_secret: str
+    ) -> str:
+        fp = (tenant_id, client_id, client_secret)
+        if (
+            self._token
+            and self._token_fingerprint == fp
+            and time.time() < self._token_expires_at - 60
+        ):
+            return self._token
+
+        url = f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
+        data = {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "scope": "https://graph.microsoft.com/.default",
+            "grant_type": "client_credentials",
+        }
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(url, data=data)
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"Token acquisition failed ({resp.status_code}): {resp.text[:300]}"
+                )
+            payload = resp.json()
+
+        self._token = payload["access_token"]
+        self._token_expires_at = time.time() + int(payload.get("expires_in", 3599))
+        self._token_fingerprint = fp
+        return self._token
+
+    async def _get_paged(
+        self,
+        token: str,
+        initial_url: str,
+        params: Optional[Dict[str, str]] = None,
+        max_pages: int = 10,
+    ) -> List[Dict[str, Any]]:
+        results: List[Dict[str, Any]] = []
+        url: Optional[str] = initial_url
+        current_params = params
+        headers = {"Authorization": f"Bearer {token}"}
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            pages = 0
+            while url and pages < max_pages:
+                resp = await client.get(url, headers=headers, params=current_params)
+                if resp.status_code == 429:
+                    retry_after = int(resp.headers.get("Retry-After", "5"))
+                    await asyncio.sleep(min(retry_after, 30))
+                    resp = await client.get(url, headers=headers, params=current_params)
+                if resp.status_code != 200:
+                    raise RuntimeError(
+                        f"Graph GET failed ({resp.status_code}): {resp.text[:400]}"
+                    )
+                data = resp.json()
+                results.extend(data.get("value", []))
+                url = data.get("@odata.nextLink")
+                current_params = None
+                pages += 1
+        return results
+
+    async def fetch_sign_ins(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        since_iso: str,
+        include_service_principal: bool = True,
+    ) -> List[Dict[str, Any]]:
+        token = await self.get_access_token(tenant_id, client_id, client_secret)
+        # Use beta endpoint when servicePrincipal sign-ins are needed, or v1.0 for standard
+        # v1.0 /auditLogs/signIns returns interactiveUser; beta returns signInEventTypes (interactive, nonInteractive, servicePrincipal)
+        base_url = (
+            "https://graph.microsoft.com/beta/auditLogs/signIns"
+            if include_service_principal
+            else "https://graph.microsoft.com/v1.0/auditLogs/signIns"
+        )
+        params = {
+            "$filter": f"createdDateTime ge {since_iso}",
+            "$orderby": "createdDateTime desc",
+            "$top": "200",
+        }
+        return await self._get_paged(token, base_url, params=params)
+
+    async def fetch_directory_audits(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        since_iso: str,
+    ) -> List[Dict[str, Any]]:
+        token = await self.get_access_token(tenant_id, client_id, client_secret)
+        url = "https://graph.microsoft.com/v1.0/auditLogs/directoryAudits"
+        params = {
+            "$filter": f"activityDateTime ge {since_iso}",
+            "$orderby": "activityDateTime desc",
+            "$top": "200",
+        }
+        return await self._get_paged(token, url, params=params)
+
+    async def send_mail(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        sender_mailbox: str,
+        to_emails: List[str],
+        cc_emails: List[str],
+        subject: str,
+        html_body: str,
+    ) -> None:
+        if not sender_mailbox or not to_emails:
+            return
+        token = await self.get_access_token(tenant_id, client_id, client_secret)
+        url = f"https://graph.microsoft.com/v1.0/users/{sender_mailbox}/sendMail"
+        message: Dict[str, Any] = {
+            "subject": subject,
+            "body": {"contentType": "HTML", "content": html_body},
+            "toRecipients": [{"emailAddress": {"address": addr}} for addr in to_emails],
+        }
+        if cc_emails:
+            message["ccRecipients"] = [
+                {"emailAddress": {"address": addr}} for addr in cc_emails
+            ]
+
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+                json={"message": message, "saveToSentItems": False},
+            )
+            if resp.status_code not in (200, 202):
+                raise RuntimeError(
+                    f"Graph sendMail failed ({resp.status_code}): {resp.text[:400]}"
+                )
+
+    async def test_connection(
+        self, tenant_id: str, client_id: str, client_secret: str
+    ) -> Dict[str, Any]:
+        token = await self.get_access_token(tenant_id, client_id, client_secret)
+        headers = {"Authorization": f"Bearer {token}"}
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            r1 = await client.get(
+                "https://graph.microsoft.com/v1.0/auditLogs/signIns?$top=1",
+                headers=headers,
+            )
+            r2 = await client.get(
+                "https://graph.microsoft.com/v1.0/auditLogs/directoryAudits?$top=1",
+                headers=headers,
+            )
+        return {
+            "token_ok": True,
+            "signins_status": r1.status_code,
+            "signins_ok": r1.status_code == 200,
+            "signins_error": "" if r1.status_code == 200 else r1.text[:250],
+            "audits_status": r2.status_code,
+            "audits_ok": r2.status_code == 200,
+            "audits_error": "" if r2.status_code == 200 else r2.text[:250],
+        }

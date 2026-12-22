@@ -1,0 +1,199 @@
+from typing import Any, Dict, List, Optional
+
+
+AUDIT_CATEGORY_KEYWORDS: Dict[str, List[str]] = {
+    "mfa": [
+        "security info",
+        "authentication method",
+        "mfa",
+        "reset user password",
+        "reset password",
+        "strongauthentication",
+    ],
+    "role": [
+        "add member to role",
+        "remove member from role",
+        "add eligible member",
+        "add member to group",
+        "add owner to group",
+        "rolemanagement",
+    ],
+    "key_secret": [
+        "certificates and secrets",
+        "credentials",
+        "add service principal credentials",
+        "password credential",
+        "key credential",
+    ],
+    "app": [
+        "add application",
+        "delete application",
+        "add service principal",
+        "consent to application",
+        "add app role assignment",
+        "add delegated permission",
+    ],
+    "conditional_access": [
+        "conditional access",
+        "cross-tenant",
+        "security defaults",
+    ],
+}
+
+AUDIT_CATEGORY_LABELS: Dict[str, str] = {
+    "mfa": "MFA / 密碼驗證異動",
+    "role": "角色指派 / 群組提權",
+    "key_secret": "新增金鑰 / 憑證",
+    "app": "應用程式建立 / 授權同意",
+    "conditional_access": "條件式存取 / 安全政策",
+}
+
+
+def _split_csv(raw: str) -> List[str]:
+    return [x.strip().lower() for x in (raw or "").split(",") if x.strip()]
+
+
+def classify_signin_type(event: Dict[str, Any]) -> str:
+    event_types = [t.lower() for t in (event.get("signInEventTypes") or [])]
+    if "serviceprincipal" in event_types:
+        return "service_principal"
+    if "noninteractiveuser" in event_types:
+        return "non_interactive"
+    if "interactiveuser" in event_types:
+        return "interactive"
+    if event.get("servicePrincipalId") and not event.get("userPrincipalName"):
+        return "service_principal"
+    if event.get("isInteractive") is False:
+        return "non_interactive"
+    return "interactive"
+
+
+def match_signin_rule(
+    event: Dict[str, Any], rule: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    if not rule.get("enabled"):
+        return None
+
+    subtype = classify_signin_type(event)
+    if subtype == "interactive" and not rule.get("include_interactive"):
+        return None
+    if subtype == "non_interactive" and not rule.get("include_non_interactive"):
+        return None
+    if subtype == "service_principal" and not rule.get("include_service_principal"):
+        return None
+
+    # Account filter
+    account_filters = _split_csv(rule.get("accounts", "*"))
+    candidates = [
+        (event.get("userPrincipalName") or "").lower(),
+        (event.get("userDisplayName") or "").lower(),
+        (event.get("servicePrincipalName") or "").lower(),
+        (event.get("appId") or "").lower(),
+    ]
+    if "*" not in account_filters:
+        if not any(c and c in account_filters for c in candidates):
+            return None
+
+    # Platform filter
+    platform_filters = _split_csv(rule.get("platforms", ""))
+    app_name = event.get("appDisplayName") or ""
+    res_name = event.get("resourceDisplayName") or ""
+    if platform_filters:
+        haystack = f"{app_name} {res_name}".lower()
+        if not any(p in haystack for p in platform_filters):
+            return None
+
+    # Scenario evaluation
+    status_obj = event.get("status") or {}
+    error_code = int(status_obj.get("errorCode") or 0)
+    is_success = error_code == 0
+
+    location_obj = event.get("location") or {}
+    country = (location_obj.get("countryOrRegion") or "").strip().upper()
+    city = (location_obj.get("city") or "").strip()
+    is_non_tw = bool(country) and country != "TW"
+
+    reasons: List[str] = []
+    if rule.get("notify_success") and is_success:
+        reasons.append("登入成功")
+    if rule.get("notify_failure") and not is_success:
+        reasons.append(f"登入失敗 ({error_code})")
+    if rule.get("notify_non_tw") and is_non_tw:
+        reasons.append(f"非台灣登入 ({country})")
+
+    if not reasons:
+        return None
+
+    actor = (
+        event.get("userPrincipalName")
+        or event.get("servicePrincipalName")
+        or event.get("userDisplayName")
+        or event.get("appId")
+        or "Unknown"
+    )
+    return {
+        "kind": "signin",
+        "subtype": subtype,
+        "time": event.get("createdDateTime", ""),
+        "actor": actor,
+        "app": app_name or res_name or "-",
+        "ip": event.get("ipAddress") or "-",
+        "location": f"{country} {city}".strip() or "-",
+        "status": "成功" if is_success else f"失敗: {status_obj.get('failureReason') or error_code}",
+        "reasons": reasons,
+    }
+
+
+def match_audit_rule(
+    event: Dict[str, Any], rule: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    if not rule.get("enabled"):
+        return None
+
+    activity = event.get("activityDisplayName") or ""
+    category = event.get("category") or ""
+    service = event.get("loggedByService") or ""
+    haystack = f"{activity} {category} {service}".lower()
+
+    matched_labels: List[str] = []
+    for cat_key in rule.get("categories") or []:
+        kws = AUDIT_CATEGORY_KEYWORDS.get(cat_key, [])
+        if any(kw in haystack for kw in kws):
+            matched_labels.append(AUDIT_CATEGORY_LABELS.get(cat_key, cat_key))
+
+    custom_kws = _split_csv(rule.get("custom_keywords", ""))
+    for kw in custom_kws:
+        if kw in haystack:
+            matched_labels.append(f"關鍵字:{kw}")
+
+    if not matched_labels:
+        return None
+
+    # Extract actor
+    initiated_by = event.get("initiatedBy") or {}
+    user_actor = (initiated_by.get("user") or {}).get("userPrincipalName") or (
+        initiated_by.get("user") or {}
+    ).get("displayName")
+    app_actor = (initiated_by.get("app") or {}).get("displayName") or (
+        initiated_by.get("app") or {}
+    ).get("appId")
+    actor = user_actor or app_actor or "System"
+
+    # Extract target
+    targets = event.get("targetResources") or []
+    target_names = [
+        t.get("userPrincipalName") or t.get("displayName") or t.get("id") or ""
+        for t in targets
+    ]
+    target_str = ", ".join(x for x in target_names if x) or "-"
+
+    return {
+        "kind": "audit",
+        "time": event.get("activityDateTime", ""),
+        "activity": activity,
+        "category": category,
+        "actor": actor,
+        "target": target_str,
+        "result": event.get("result") or "-",
+        "reasons": matched_labels,
+    }

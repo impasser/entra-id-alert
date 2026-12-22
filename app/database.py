@@ -1,0 +1,461 @@
+import json
+import os
+import sqlite3
+import time
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
+
+from app.crypto import SecretBox
+
+
+class Database:
+    """SQLite storage for settings, rules, deduplication, and digest batching."""
+
+    def __init__(self, db_path: str, secret_box: SecretBox) -> None:
+        self.db_path = db_path
+        self.secret_box = secret_box
+        parent = os.path.dirname(os.path.abspath(db_path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        self._init_schema()
+
+    @contextmanager
+    def _conn(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._conn() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    tenant_id TEXT NOT NULL DEFAULT '',
+                    client_id TEXT NOT NULL DEFAULT '',
+                    client_secret_enc TEXT NOT NULL DEFAULT '',
+                    sender_mailbox TEXT NOT NULL DEFAULT '',
+                    secret_expires_at TEXT NOT NULL DEFAULT '',
+                    secret_notify_days INTEGER NOT NULL DEFAULT 14,
+                    secret_notify_emails TEXT NOT NULL DEFAULT '',
+                    secret_notify_tg_chats TEXT NOT NULL DEFAULT '',
+                    last_expiry_notified_date TEXT NOT NULL DEFAULT '',
+                    telegram_bot_token_enc TEXT NOT NULL DEFAULT '',
+                    monitor_interactive INTEGER NOT NULL DEFAULT 1,
+                    monitor_non_interactive INTEGER NOT NULL DEFAULT 1,
+                    monitor_service_principal INTEGER NOT NULL DEFAULT 1,
+                    monitor_audits INTEGER NOT NULL DEFAULT 1,
+                    updated_at TEXT NOT NULL DEFAULT ''
+                );
+
+                INSERT OR IGNORE INTO app_settings (id) VALUES (1);
+
+                CREATE TABLE IF NOT EXISTS signin_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    accounts TEXT NOT NULL DEFAULT '*',
+                    platforms TEXT NOT NULL DEFAULT '',
+                    include_interactive INTEGER NOT NULL DEFAULT 1,
+                    include_non_interactive INTEGER NOT NULL DEFAULT 0,
+                    include_service_principal INTEGER NOT NULL DEFAULT 0,
+                    notify_success INTEGER NOT NULL DEFAULT 1,
+                    notify_failure INTEGER NOT NULL DEFAULT 0,
+                    notify_non_tw INTEGER NOT NULL DEFAULT 0,
+                    digest_interval_minutes INTEGER NOT NULL DEFAULT 10,
+                    email_to TEXT NOT NULL DEFAULT '',
+                    email_cc TEXT NOT NULL DEFAULT '',
+                    telegram_chats TEXT NOT NULL DEFAULT '',
+                    last_notified_at INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS audit_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    categories TEXT NOT NULL DEFAULT '[]',
+                    custom_keywords TEXT NOT NULL DEFAULT '',
+                    digest_interval_minutes INTEGER NOT NULL DEFAULT 0,
+                    email_to TEXT NOT NULL DEFAULT '',
+                    email_cc TEXT NOT NULL DEFAULT '',
+                    telegram_chats TEXT NOT NULL DEFAULT '',
+                    last_notified_at INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS seen_events (
+                    event_id TEXT PRIMARY KEY,
+                    event_type TEXT NOT NULL,
+                    created_at_epoch INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_seen_created ON seen_events(created_at_epoch);
+
+                CREATE TABLE IF NOT EXISTS pending_notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rule_type TEXT NOT NULL,
+                    rule_id INTEGER NOT NULL,
+                    event_id TEXT NOT NULL,
+                    summary_json TEXT NOT NULL,
+                    queued_at_epoch INTEGER NOT NULL,
+                    sent INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_pending_lookup
+                    ON pending_notifications(sent, rule_type, rule_id);
+
+                CREATE TABLE IF NOT EXISTS poller_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    last_poll_at TEXT NOT NULL DEFAULT '',
+                    last_status TEXT NOT NULL DEFAULT 'Idle',
+                    last_error TEXT NOT NULL DEFAULT '',
+                    events_matched_total INTEGER NOT NULL DEFAULT 0
+                );
+
+                INSERT OR IGNORE INTO poller_state (id) VALUES (1);
+                """
+            )
+
+    def get_settings_public(self) -> Dict[str, Any]:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM app_settings WHERE id = 1").fetchone()
+            data = dict(row)
+        return {
+            "tenant_id": data["tenant_id"],
+            "client_id": data["client_id"],
+            "has_client_secret": bool(data["client_secret_enc"]),
+            "sender_mailbox": data["sender_mailbox"],
+            "secret_expires_at": data["secret_expires_at"],
+            "secret_notify_days": data["secret_notify_days"],
+            "secret_notify_emails": data["secret_notify_emails"],
+            "secret_notify_tg_chats": data["secret_notify_tg_chats"],
+            "has_telegram_token": bool(data["telegram_bot_token_enc"]),
+            "monitor_interactive": bool(data["monitor_interactive"]),
+            "monitor_non_interactive": bool(data["monitor_non_interactive"]),
+            "monitor_service_principal": bool(data["monitor_service_principal"]),
+            "monitor_audits": bool(data["monitor_audits"]),
+            "updated_at": data["updated_at"],
+        }
+
+    def get_settings_internal(self) -> Dict[str, Any]:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM app_settings WHERE id = 1").fetchone()
+            data = dict(row)
+        data["client_secret"] = self.secret_box.decrypt(data["client_secret_enc"])
+        data["telegram_bot_token"] = self.secret_box.decrypt(
+            data["telegram_bot_token_enc"]
+        )
+        return data
+
+    def update_settings(self, payload: Dict[str, Any]) -> None:
+        with self._conn() as conn:
+            existing = conn.execute(
+                "SELECT client_secret_enc, telegram_bot_token_enc FROM app_settings WHERE id = 1"
+            ).fetchone()
+
+            client_secret_enc = existing["client_secret_enc"]
+            if payload.get("clear_client_secret"):
+                client_secret_enc = ""
+            elif payload.get("client_secret"):
+                client_secret_enc = self.secret_box.encrypt(
+                    payload["client_secret"].strip()
+                )
+
+            tg_token_enc = existing["telegram_bot_token_enc"]
+            if payload.get("clear_telegram_token"):
+                tg_token_enc = ""
+            elif payload.get("telegram_bot_token"):
+                tg_token_enc = self.secret_box.encrypt(
+                    payload["telegram_bot_token"].strip()
+                )
+
+            conn.execute(
+                """
+                UPDATE app_settings SET
+                    tenant_id = ?,
+                    client_id = ?,
+                    client_secret_enc = ?,
+                    sender_mailbox = ?,
+                    secret_expires_at = ?,
+                    secret_notify_days = ?,
+                    secret_notify_emails = ?,
+                    secret_notify_tg_chats = ?,
+                    telegram_bot_token_enc = ?,
+                    monitor_interactive = ?,
+                    monitor_non_interactive = ?,
+                    monitor_service_principal = ?,
+                    monitor_audits = ?,
+                    updated_at = ?
+                WHERE id = 1
+                """,
+                (
+                    payload.get("tenant_id", "").strip(),
+                    payload.get("client_id", "").strip(),
+                    client_secret_enc,
+                    payload.get("sender_mailbox", "").strip(),
+                    payload.get("secret_expires_at", "").strip(),
+                    max(1, int(payload.get("secret_notify_days", 14))),
+                    payload.get("secret_notify_emails", "").strip(),
+                    payload.get("secret_notify_tg_chats", "").strip(),
+                    tg_token_enc,
+                    int(bool(payload.get("monitor_interactive", True))),
+                    int(bool(payload.get("monitor_non_interactive", True))),
+                    int(bool(payload.get("monitor_service_principal", True))),
+                    int(bool(payload.get("monitor_audits", True))),
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                ),
+            )
+
+    def mark_expiry_notified(self, date_str: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE app_settings SET last_expiry_notified_date = ? WHERE id = 1",
+                (date_str,),
+            )
+
+    # --- Sign-in Rules ---
+    def list_signin_rules(self) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute("SELECT * FROM signin_rules ORDER BY id ASC").fetchall()
+            return [dict(r) for r in rows]
+
+    def upsert_signin_rule(
+        self, payload: Dict[str, Any], rule_id: Optional[int] = None
+    ) -> int:
+        fields = (
+            payload.get("name", "未命名規則").strip(),
+            int(bool(payload.get("enabled", True))),
+            payload.get("accounts", "*").strip() or "*",
+            payload.get("platforms", "").strip(),
+            int(bool(payload.get("include_interactive", True))),
+            int(bool(payload.get("include_non_interactive", False))),
+            int(bool(payload.get("include_service_principal", False))),
+            int(bool(payload.get("notify_success", True))),
+            int(bool(payload.get("notify_failure", False))),
+            int(bool(payload.get("notify_non_tw", False))),
+            max(0, int(payload.get("digest_interval_minutes", 10))),
+            payload.get("email_to", "").strip(),
+            payload.get("email_cc", "").strip(),
+            payload.get("telegram_chats", "").strip(),
+        )
+        with self._conn() as conn:
+            if rule_id is None:
+                cur = conn.execute(
+                    """
+                    INSERT INTO signin_rules (
+                        name, enabled, accounts, platforms,
+                        include_interactive, include_non_interactive, include_service_principal,
+                        notify_success, notify_failure, notify_non_tw,
+                        digest_interval_minutes, email_to, email_cc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    fields,
+                )
+                return int(cur.lastrowid)
+            conn.execute(
+                """
+                UPDATE signin_rules SET
+                    name = ?, enabled = ?, accounts = ?, platforms = ?,
+                    include_interactive = ?, include_non_interactive = ?, include_service_principal = ?,
+                    notify_success = ?, notify_failure = ?, notify_non_tw = ?,
+                    digest_interval_minutes = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                WHERE id = ?
+                """,
+                (*fields, rule_id),
+            )
+            return rule_id
+
+    def delete_signin_rule(self, rule_id: int) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM signin_rules WHERE id = ?", (rule_id,))
+            conn.execute(
+                "DELETE FROM pending_notifications WHERE rule_type = 'signin' AND rule_id = ?",
+                (rule_id,),
+            )
+
+    # --- Audit Rules ---
+    def list_audit_rules(self) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute("SELECT * FROM audit_rules ORDER BY id ASC").fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["categories"] = json.loads(d["categories"] or "[]")
+                except Exception:
+                    d["categories"] = []
+                result.append(d)
+            return result
+
+    def upsert_audit_rule(
+        self, payload: Dict[str, Any], rule_id: Optional[int] = None
+    ) -> int:
+        cats = json.dumps(payload.get("categories", []))
+        fields = (
+            payload.get("name", "敏感操作告警").strip(),
+            int(bool(payload.get("enabled", True))),
+            cats,
+            payload.get("custom_keywords", "").strip(),
+            max(0, int(payload.get("digest_interval_minutes", 0))),
+            payload.get("email_to", "").strip(),
+            payload.get("email_cc", "").strip(),
+            payload.get("telegram_chats", "").strip(),
+        )
+        with self._conn() as conn:
+            if rule_id is None:
+                cur = conn.execute(
+                    """
+                    INSERT INTO audit_rules (
+                        name, enabled, categories, custom_keywords,
+                        digest_interval_minutes, email_to, email_cc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    fields,
+                )
+                return int(cur.lastrowid)
+            conn.execute(
+                """
+                UPDATE audit_rules SET
+                    name = ?, enabled = ?, categories = ?, custom_keywords = ?,
+                    digest_interval_minutes = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                WHERE id = ?
+                """,
+                (*fields, rule_id),
+            )
+            return rule_id
+
+    def delete_audit_rule(self, rule_id: int) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM audit_rules WHERE id = ?", (rule_id,))
+            conn.execute(
+                "DELETE FROM pending_notifications WHERE rule_type = 'audit' AND rule_id = ?",
+                (rule_id,),
+            )
+
+    # --- Deduplication & Queue ---
+    def is_event_seen(self, event_id: str) -> bool:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM seen_events WHERE event_id = ?", (event_id,)
+            ).fetchone()
+            return row is not None
+
+    def mark_event_seen(self, event_id: str, event_type: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO seen_events (event_id, event_type, created_at_epoch)
+                VALUES (?, ?, ?)
+                """,
+                (event_id, event_type, int(time.time())),
+            )
+
+    def enqueue_notification(
+        self, rule_type: str, rule_id: int, event_id: str, summary: Dict[str, Any]
+    ) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO pending_notifications (
+                    rule_type, rule_id, event_id, summary_json, queued_at_epoch, sent
+                ) VALUES (?, ?, ?, ?, ?, 0)
+                """,
+                (
+                    rule_type,
+                    rule_id,
+                    event_id,
+                    json.dumps(summary, ensure_ascii=False),
+                    int(time.time()),
+                ),
+            )
+            conn.execute(
+                "UPDATE poller_state SET events_matched_total = events_matched_total + 1 WHERE id = 1"
+            )
+
+    def get_pending_for_rule(
+        self, rule_type: str, rule_id: int
+    ) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, event_id, summary_json, queued_at_epoch
+                FROM pending_notifications
+                WHERE sent = 0 AND rule_type = ? AND rule_id = ?
+                ORDER BY id ASC
+                """,
+                (rule_type, rule_id),
+            ).fetchall()
+            out = []
+            for r in rows:
+                item = dict(r)
+                item["summary"] = json.loads(item["summary_json"])
+                out.append(item)
+            return out
+
+    def mark_notifications_sent(
+        self, ids: List[int], rule_type: str, rule_id: int
+    ) -> None:
+        if not ids:
+            return
+        now = int(time.time())
+        placeholders = ",".join("?" for _ in ids)
+        table = "signin_rules" if rule_type == "signin" else "audit_rules"
+        with self._conn() as conn:
+            conn.execute(
+                f"UPDATE pending_notifications SET sent = 1 WHERE id IN ({placeholders})",
+                ids,
+            )
+            conn.execute(
+                f"UPDATE {table} SET last_notified_at = ? WHERE id = ?",
+                (now, rule_id),
+            )
+
+    def purge_old_records(self, retention_hours: int) -> None:
+        cutoff = int(time.time()) - retention_hours * 3600
+        with self._conn() as conn:
+            conn.execute(
+                "DELETE FROM seen_events WHERE created_at_epoch < ?", (cutoff,)
+            )
+            # Sent notifications only need brief retention (or immediate cleanup after 1 hour)
+            conn.execute(
+                "DELETE FROM pending_notifications WHERE sent = 1 AND queued_at_epoch < ?",
+                (int(time.time()) - 3600,),
+            )
+
+    def update_poller_state(self, status: str, error: str = "") -> None:
+        with self._conn() as conn:
+            conn.execute(
+                """
+                UPDATE poller_state
+                SET last_poll_at = ?, last_status = ?, last_error = ?
+                WHERE id = 1
+                """,
+                (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    status,
+                    error[:1000],
+                ),
+            )
+
+    def get_dashboard_stats(self) -> Dict[str, Any]:
+        with self._conn() as conn:
+            state = dict(
+                conn.execute("SELECT * FROM poller_state WHERE id = 1").fetchone()
+            )
+            pending_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM pending_notifications WHERE sent = 0"
+            ).fetchone()["c"]
+            seen_count = conn.execute("SELECT COUNT(*) AS c FROM seen_events").fetchone()[
+                "c"
+            ]
+        return {
+            **state,
+            "pending_count": pending_count,
+            "seen_cache_count": seen_count,
+        }
