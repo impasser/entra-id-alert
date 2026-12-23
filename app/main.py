@@ -51,6 +51,8 @@ class SettingsPayload(BaseModel):
     monitor_non_interactive: bool = True
     monitor_service_principal: bool = True
     monitor_audits: bool = True
+    monitor_graph_activity: bool = False
+    log_analytics_workspace_id: str = ""
     preset_monitor_platforms: str = "Azure Portal, Microsoft 365 Admin portal, Partner Center, Microsoft Entra admin center, Azure CLI, Microsoft Graph Command Line Tools"
     preset_exclude_platforms: str = "Office365 Shell WCSS-Client, One Outlook Web, Microsoft Teams"
     preset_exclude_actors: str = "EntraGDAP, MCAPI Authorization Prod, AssistAPI"
@@ -88,6 +90,27 @@ class AuditRulePayload(BaseModel):
     custom_keywords: str = ""
     exclude_keywords: str = ""
     digest_interval_minutes: int = 0
+    use_schedule_frequency: bool = False
+    work_interval_minutes: int = 30
+    off_interval_minutes: int = 3
+    save_to_sent: bool = False
+    email_to: str = ""
+    email_cc: str = ""
+    telegram_chats: str = ""
+
+
+class GraphActivityRulePayload(BaseModel):
+    name: str
+    enabled: bool = True
+    app_ids: str = "*"
+    ip_whitelist: str = ""
+    detect_multi_ip_token: bool = True
+    detect_non_whitelist_ip: bool = True
+    detect_high_risk_ops: bool = True
+    detect_suspicious_ua: bool = True
+    suspicious_ua_keywords: str = "powershell, curl, go-http"
+    detect_auth_errors: bool = False
+    digest_interval_minutes: int = 10
     use_schedule_frequency: bool = False
     work_interval_minutes: int = 30
     off_interval_minutes: int = 3
@@ -189,6 +212,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
             "stats": db.get_dashboard_stats(),
             "signin_rules": db.list_signin_rules(),
             "audit_rules": db.list_audit_rules(),
+            "graph_activity_rules": db.list_graph_activity_rules(),
             "poll_interval_seconds": settings.poll_interval_seconds,
             "lookback_minutes": settings.lookback_minutes,
             "retention_hours": settings.retention_hours,
@@ -209,9 +233,25 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
                 status_code=400, detail="請先設定並儲存 Tenant ID、Client ID 與 Client Secret"
             )
         try:
-            return await graph.test_connection(
+            res = await graph.test_connection(
                 cfg["tenant_id"], cfg["client_id"], cfg["client_secret"]
             )
+            ws_id = (cfg.get("log_analytics_workspace_id") or "").strip()
+            if ws_id:
+                try:
+                    await graph.query_log_analytics(
+                        cfg["tenant_id"],
+                        cfg["client_id"],
+                        cfg["client_secret"],
+                        ws_id,
+                        "MicrosoftGraphActivityLogs | take 1",
+                    )
+                    res["log_analytics_ok"] = True
+                    res["log_analytics_error"] = ""
+                except Exception as la_exc:
+                    res["log_analytics_ok"] = False
+                    res["log_analytics_error"] = str(la_exc)[:250]
+            return res
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -306,6 +346,28 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     async def delete_audit_rule(request: Request, rule_id: int) -> Dict[str, bool]:
         _require_auth(request)
         db.delete_audit_rule(rule_id)
+        return {"ok": True}
+
+    @admin_router.post("/api/graph-activity-rules")
+    async def create_graph_activity_rule(
+        request: Request, payload: GraphActivityRulePayload
+    ) -> Dict[str, int]:
+        _require_auth(request)
+        rid = db.upsert_graph_activity_rule(payload.model_dump())
+        return {"id": rid}
+
+    @admin_router.put("/api/graph-activity-rules/{rule_id}")
+    async def update_graph_activity_rule(
+        request: Request, rule_id: int, payload: GraphActivityRulePayload
+    ) -> Dict[str, int]:
+        _require_auth(request)
+        db.upsert_graph_activity_rule(payload.model_dump(), rule_id=rule_id)
+        return {"id": rule_id}
+
+    @admin_router.delete("/api/graph-activity-rules/{rule_id}")
+    async def delete_graph_activity_rule(request: Request, rule_id: int) -> Dict[str, bool]:
+        _require_auth(request)
+        db.delete_graph_activity_rule(rule_id)
         return {"ok": True}
 
     app.include_router(admin_router)

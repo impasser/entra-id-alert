@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from app.config import Settings
 from app.database import Database
 from app.graph_client import GraphClient
-from app.matcher import match_audit_rule, match_signin_rule
+from app.matcher import match_audit_rule, match_graph_activity_rule, match_signin_rule
 from app.telegram_client import send_telegram_messages
 
 logger = logging.getLogger("entra_alert.worker")
@@ -288,6 +288,71 @@ def _format_audit_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _format_graph_activity_email(
+    rule_name: str, items: List[Dict[str, Any]], has_logo: bool = False
+) -> str:
+    rows_html = []
+    for idx, item in enumerate(items):
+        s = item["summary"]
+        bg = "#ffffff" if idx % 2 == 0 else "#f9fafb"
+        reasons_text = "；".join(s.get("reasons", []))
+        rows_html.append(
+            f"<tr style='background:{bg};'>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{_format_utc8_two_lines(s.get('time', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;word-break:break-word;'>{html.escape(s.get('app_id', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;color:#9a3412;'>{html.escape(reasons_text)}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;word-break:break-word;'>{html.escape(s.get('user_agent', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(s.get('method_status', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;word-break:break-all;font-size:11.5px;color:#4b5563;'>{html.escape(s.get('uri', ''))}</td>"
+            f"</tr>"
+        )
+    table_html = (
+        "<div style='overflow-x:auto;'>"
+        f"<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e5e7eb;font-family:{EMAIL_FONT};'>"
+        "<thead><tr style='background:#fffbeb;color:#92400e;text-align:left;'>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;white-space:nowrap;'>台灣時間</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;'>應用程式 (AppId)</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;'>異常原因</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;white-space:nowrap;'>來源 IP</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;'>呼叫工具</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;white-space:nowrap;'>方式 / 狀態</th>"
+        "<th style='padding:9px 8px;border-bottom:2px solid #fde68a;'>呼叫端點 (URI)</th>"
+        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table></div>"
+    )
+    subtitle = (
+        f"您好，系統在 Microsoft Graph 活動日誌中偵測到以下 <b>{len(items)} 筆</b>需要留意的活動特徵，"
+        "請相關負責人員協助確認是否為預期內的操作："
+    )
+    return _wrap_email_card(
+        title=f"CSP Graph API 活動異常提醒：{rule_name}（共 {len(items)} 筆）",
+        subtitle=subtitle,
+        accent_bg="linear-gradient(135deg,#9a3412,#d97706)",
+        accent_solid="#b45309",
+        table_html=table_html,
+        eyebrow="CSP Graph API 安全提醒",
+        has_logo=has_logo,
+    )
+
+
+def _format_graph_activity_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
+    lines = [
+        f"<b>[CSP Graph API 活動異常提醒] {html.escape(rule_name)}</b> (共 {len(items)} 筆)"
+    ]
+    for item in items[:20]:
+        s = item["summary"]
+        lines.append(
+            f"\n• <b>{html.escape(s.get('app_id', ''))}</b>\n"
+            f"  原因: {html.escape('；'.join(s.get('reasons', [])))}\n"
+            f"  IP: {html.escape(s.get('ip', ''))} | 工具: {html.escape(s.get('user_agent', ''))}\n"
+            f"  狀態: {html.escape(s.get('method_status', ''))}\n"
+            f"  台灣時間: {html.escape(_format_utc8(s.get('time', '')))}"
+        )
+    if len(items) > 20:
+        lines.append(f"\n...其餘 {len(items) - 20} 筆請查看 Email 彙整。")
+    return "\n".join(lines)
+
+
 class AlertWorker:
     def __init__(self, db: Database, graph: GraphClient, settings: Settings) -> None:
         self.db = db
@@ -398,6 +463,95 @@ class AlertWorker:
                         if matched:
                             self.db.enqueue_notification("audit", rule["id"], ev_id, matched)
 
+            ws_id = (cfg.get("log_analytics_workspace_id") or "").strip()
+            if cfg.get("monitor_graph_activity") and ws_id:
+                ga_rules = [
+                    r for r in self.db.list_graph_activity_rules() if r.get("enabled")
+                ]
+                if ga_rules:
+                    app_names_cache: Dict[str, str] = {}
+                    # 1. Multi-IP Token check over 90-minute token lifetime window
+                    if any(r.get("detect_multi_ip_token") for r in ga_rules):
+                        kql_multi = (
+                            "MicrosoftGraphActivityLogs "
+                            "| where TimeGenerated > ago(90m) "
+                            "| where isnotempty(UniqueTokenId) "
+                            "| summarize IPCount = dcount(IPAddress), IPs = make_set(IPAddress), "
+                            "Requests = count(), LastSeen = max(TimeGenerated), "
+                            "SampleUri = any(RequestUri), SampleUA = any(UserAgent) "
+                            "by UniqueTokenId, AppId "
+                            "| where IPCount > 1"
+                        )
+                        multi_rows = await self.graph.query_log_analytics(
+                            tenant_id, client_id, client_secret, ws_id, kql_multi
+                        )
+                        for row in multi_rows:
+                            tok_id = str(row.get("UniqueTokenId") or "")
+                            ips = sorted(str(x) for x in (row.get("IPs") or []) if x)
+                            ev_id = f"ga:multi:{tok_id}:{','.join(ips)}"
+                            if not tok_id or self.db.is_event_seen(ev_id):
+                                continue
+                            self.db.mark_event_seen(ev_id, "graph_activity")
+                            row["_event_kind"] = "multi_ip_token"
+                            aid = (row.get("AppId") or "").strip()
+                            if aid and aid.lower() not in app_names_cache:
+                                nm = await self.graph.resolve_service_principal_name(
+                                    tenant_id, client_id, client_secret, aid
+                                )
+                                if nm:
+                                    app_names_cache[aid.lower()] = nm
+                            for rule in ga_rules:
+                                matched = match_graph_activity_rule(
+                                    row, rule, app_names=app_names_cache
+                                )
+                                if matched:
+                                    self.db.enqueue_notification(
+                                        "graph_activity", rule["id"], ev_id, matched
+                                    )
+
+                    # 2. Per-request checks within lookback window
+                    if any(
+                        r.get("detect_non_whitelist_ip")
+                        or r.get("detect_high_risk_ops")
+                        or r.get("detect_suspicious_ua")
+                        or r.get("detect_auth_errors")
+                        for r in ga_rules
+                    ):
+                        lookback_m = max(15, int(self.settings.lookback_minutes))
+                        kql_req = (
+                            f"MicrosoftGraphActivityLogs "
+                            f"| where TimeGenerated > ago({lookback_m}m) "
+                            "| project TimeGenerated, RequestId, AppId, IPAddress, "
+                            "UserAgent, RequestMethod, ResponseStatusCode, RequestUri "
+                            "| order by TimeGenerated desc "
+                            "| take 500"
+                        )
+                        req_rows = await self.graph.query_log_analytics(
+                            tenant_id, client_id, client_secret, ws_id, kql_req
+                        )
+                        for row in req_rows:
+                            req_id = str(row.get("RequestId") or "")
+                            ev_id = f"ga:req:{req_id}"
+                            if not req_id or self.db.is_event_seen(ev_id):
+                                continue
+                            self.db.mark_event_seen(ev_id, "graph_activity")
+                            row["_event_kind"] = "request"
+                            aid = (row.get("AppId") or "").strip()
+                            if aid and aid.lower() not in app_names_cache:
+                                nm = await self.graph.resolve_service_principal_name(
+                                    tenant_id, client_id, client_secret, aid
+                                )
+                                if nm:
+                                    app_names_cache[aid.lower()] = nm
+                            for rule in ga_rules:
+                                matched = match_graph_activity_rule(
+                                    row, rule, app_names=app_names_cache
+                                )
+                                if matched:
+                                    self.db.enqueue_notification(
+                                        "graph_activity", rule["id"], ev_id, matched
+                                    )
+
             self.db.purge_old_records(self.settings.retention_hours)
             self.db.update_poller_state("Healthy", "")
         except Exception as exc:
@@ -412,6 +566,7 @@ class AlertWorker:
         for rule_type, rules in (
             ("signin", self.db.list_signin_rules()),
             ("audit", self.db.list_audit_rules()),
+            ("graph_activity", self.db.list_graph_activity_rules()),
         ):
             for rule in rules:
                 if not rule.get("enabled"):
@@ -436,10 +591,14 @@ class AlertWorker:
                     subject = f"[CSP 登入通知] 帳號登入活動提醒 (共 {len(pending)} 筆)"
                     email_html = _format_signin_email(rule_name, pending, has_logo=has_logo)
                     tg_text = _format_signin_telegram(rule_name, pending)
-                else:
+                elif rule_type == "audit":
                     subject = f"[Entra ID 敏感操作告警] {rule_name} ({len(pending)} 筆)"
                     email_html = _format_audit_email(rule_name, pending, has_logo=has_logo)
                     tg_text = _format_audit_telegram(rule_name, pending)
+                else:
+                    subject = f"[CSP Graph API 活動異常提醒] {rule_name} (共 {len(pending)} 筆)"
+                    email_html = _format_graph_activity_email(rule_name, pending, has_logo=has_logo)
+                    tg_text = _format_graph_activity_telegram(rule_name, pending)
 
                 try:
                     if to_list and cfg["sender_mailbox"] and cfg["tenant_id"] and cfg["client_id"] and cfg["client_secret"]:

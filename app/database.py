@@ -54,6 +54,8 @@ class Database:
                     monitor_non_interactive INTEGER NOT NULL DEFAULT 1,
                     monitor_service_principal INTEGER NOT NULL DEFAULT 1,
                     monitor_audits INTEGER NOT NULL DEFAULT 1,
+                    monitor_graph_activity INTEGER NOT NULL DEFAULT 0,
+                    log_analytics_workspace_id TEXT NOT NULL DEFAULT '',
                     preset_monitor_platforms TEXT NOT NULL DEFAULT 'Azure Portal, Microsoft 365 Admin portal, Partner Center, Microsoft Entra admin center, Azure CLI, Microsoft Graph Command Line Tools',
                     preset_exclude_platforms TEXT NOT NULL DEFAULT 'Office365 Shell WCSS-Client, One Outlook Web, Microsoft Teams',
                     preset_exclude_actors TEXT NOT NULL DEFAULT 'EntraGDAP, MCAPI Authorization Prod, AssistAPI',
@@ -97,6 +99,29 @@ class Database:
                     custom_keywords TEXT NOT NULL DEFAULT '',
                     exclude_keywords TEXT NOT NULL DEFAULT '',
                     digest_interval_minutes INTEGER NOT NULL DEFAULT 0,
+                    use_schedule_frequency INTEGER NOT NULL DEFAULT 0,
+                    work_interval_minutes INTEGER NOT NULL DEFAULT 30,
+                    off_interval_minutes INTEGER NOT NULL DEFAULT 3,
+                    save_to_sent INTEGER NOT NULL DEFAULT 0,
+                    email_to TEXT NOT NULL DEFAULT '',
+                    email_cc TEXT NOT NULL DEFAULT '',
+                    telegram_chats TEXT NOT NULL DEFAULT '',
+                    last_notified_at INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS graph_activity_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    app_ids TEXT NOT NULL DEFAULT '*',
+                    ip_whitelist TEXT NOT NULL DEFAULT '',
+                    detect_multi_ip_token INTEGER NOT NULL DEFAULT 1,
+                    detect_non_whitelist_ip INTEGER NOT NULL DEFAULT 1,
+                    detect_high_risk_ops INTEGER NOT NULL DEFAULT 1,
+                    detect_suspicious_ua INTEGER NOT NULL DEFAULT 1,
+                    suspicious_ua_keywords TEXT NOT NULL DEFAULT 'powershell, curl, go-http',
+                    detect_auth_errors INTEGER NOT NULL DEFAULT 0,
+                    digest_interval_minutes INTEGER NOT NULL DEFAULT 10,
                     use_schedule_frequency INTEGER NOT NULL DEFAULT 0,
                     work_interval_minutes INTEGER NOT NULL DEFAULT 30,
                     off_interval_minutes INTEGER NOT NULL DEFAULT 3,
@@ -173,6 +198,8 @@ class Database:
                 for row in conn.execute("PRAGMA table_info(app_settings)").fetchall()
             }
             for col_name, col_def in (
+                ("monitor_graph_activity", "INTEGER NOT NULL DEFAULT 0"),
+                ("log_analytics_workspace_id", "TEXT NOT NULL DEFAULT ''"),
                 (
                     "preset_monitor_platforms",
                     "TEXT NOT NULL DEFAULT 'Azure Portal, Microsoft 365 Admin portal, Partner Center, Microsoft Entra admin center, Azure CLI, Microsoft Graph Command Line Tools'",
@@ -227,6 +254,8 @@ class Database:
             "monitor_non_interactive": bool(data["monitor_non_interactive"]),
             "monitor_service_principal": bool(data["monitor_service_principal"]),
             "monitor_audits": bool(data["monitor_audits"]),
+            "monitor_graph_activity": bool(data.get("monitor_graph_activity", 0)),
+            "log_analytics_workspace_id": data.get("log_analytics_workspace_id", ""),
             "preset_monitor_platforms": data.get("preset_monitor_platforms", ""),
             "preset_exclude_platforms": data.get("preset_exclude_platforms", ""),
             "preset_exclude_actors": data.get("preset_exclude_actors", ""),
@@ -281,6 +310,8 @@ class Database:
                     monitor_non_interactive = ?,
                     monitor_service_principal = ?,
                     monitor_audits = ?,
+                    monitor_graph_activity = ?,
+                    log_analytics_workspace_id = ?,
                     preset_monitor_platforms = ?,
                     preset_exclude_platforms = ?,
                     preset_exclude_actors = ?,
@@ -301,6 +332,8 @@ class Database:
                     int(bool(payload.get("monitor_non_interactive", True))),
                     int(bool(payload.get("monitor_service_principal", True))),
                     int(bool(payload.get("monitor_audits", True))),
+                    int(bool(payload.get("monitor_graph_activity", False))),
+                    payload.get("log_analytics_workspace_id", "").strip(),
                     payload.get("preset_monitor_platforms", "").strip(),
                     payload.get("preset_exclude_platforms", "").strip(),
                     payload.get("preset_exclude_actors", "").strip(),
@@ -453,6 +486,76 @@ class Database:
                 (rule_id,),
             )
 
+    # --- Graph Activity Rules ---
+    def list_graph_activity_rules(self) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM graph_activity_rules ORDER BY id ASC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def upsert_graph_activity_rule(
+        self, payload: Dict[str, Any], rule_id: Optional[int] = None
+    ) -> int:
+        fields = (
+            payload.get("name", "Graph 活動異常告警").strip(),
+            int(bool(payload.get("enabled", True))),
+            payload.get("app_ids", "*").strip() or "*",
+            payload.get("ip_whitelist", "").strip(),
+            int(bool(payload.get("detect_multi_ip_token", True))),
+            int(bool(payload.get("detect_non_whitelist_ip", True))),
+            int(bool(payload.get("detect_high_risk_ops", True))),
+            int(bool(payload.get("detect_suspicious_ua", True))),
+            payload.get("suspicious_ua_keywords", "powershell, curl, go-http").strip(),
+            int(bool(payload.get("detect_auth_errors", False))),
+            max(0, int(payload.get("digest_interval_minutes", 10))),
+            int(bool(payload.get("use_schedule_frequency", False))),
+            max(0, int(payload.get("work_interval_minutes", 30))),
+            max(0, int(payload.get("off_interval_minutes", 3))),
+            int(bool(payload.get("save_to_sent", False))),
+            payload.get("email_to", "").strip(),
+            payload.get("email_cc", "").strip(),
+            payload.get("telegram_chats", "").strip(),
+        )
+        with self._conn() as conn:
+            if rule_id is None:
+                cur = conn.execute(
+                    """
+                    INSERT INTO graph_activity_rules (
+                        name, enabled, app_ids, ip_whitelist,
+                        detect_multi_ip_token, detect_non_whitelist_ip,
+                        detect_high_risk_ops, detect_suspicious_ua, suspicious_ua_keywords,
+                        detect_auth_errors, digest_interval_minutes,
+                        use_schedule_frequency, work_interval_minutes, off_interval_minutes,
+                        save_to_sent, email_to, email_cc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    fields,
+                )
+                return int(cur.lastrowid)
+            conn.execute(
+                """
+                UPDATE graph_activity_rules SET
+                    name = ?, enabled = ?, app_ids = ?, ip_whitelist = ?,
+                    detect_multi_ip_token = ?, detect_non_whitelist_ip = ?,
+                    detect_high_risk_ops = ?, detect_suspicious_ua = ?, suspicious_ua_keywords = ?,
+                    detect_auth_errors = ?, digest_interval_minutes = ?,
+                    use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
+                    save_to_sent = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                WHERE id = ?
+                """,
+                (*fields, rule_id),
+            )
+            return rule_id
+
+    def delete_graph_activity_rule(self, rule_id: int) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM graph_activity_rules WHERE id = ?", (rule_id,))
+            conn.execute(
+                "DELETE FROM pending_notifications WHERE rule_type = 'graph_activity' AND rule_id = ?",
+                (rule_id,),
+            )
+
     # --- Deduplication & Queue ---
     def is_event_seen(self, event_id: str) -> bool:
         with self._conn() as conn:
@@ -520,7 +623,12 @@ class Database:
             return
         now = int(time.time())
         placeholders = ",".join("?" for _ in ids)
-        table = "signin_rules" if rule_type == "signin" else "audit_rules"
+        table_map = {
+            "signin": "signin_rules",
+            "audit": "audit_rules",
+            "graph_activity": "graph_activity_rules",
+        }
+        table = table_map[rule_type]
         with self._conn() as conn:
             conn.execute(
                 f"UPDATE pending_notifications SET sent = 1 WHERE id IN ({placeholders})",

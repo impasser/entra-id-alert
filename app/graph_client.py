@@ -8,27 +8,26 @@ class GraphClient:
     """Microsoft Graph API client using OAuth2 Client Credentials."""
 
     def __init__(self) -> None:
-        self._token: Optional[str] = None
-        self._token_expires_at: float = 0.0
-        self._token_fingerprint: Tuple[str, str, str] = ("", "", "")
+        self._tokens: Dict[Tuple[str, str, str, str], Tuple[str, float]] = {}
         self._sp_name_cache: Dict[str, Optional[str]] = {}
 
     async def get_access_token(
-        self, tenant_id: str, client_id: str, client_secret: str
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        scope: str = "https://graph.microsoft.com/.default",
     ) -> str:
-        fp = (tenant_id, client_id, client_secret)
-        if (
-            self._token
-            and self._token_fingerprint == fp
-            and time.time() < self._token_expires_at - 60
-        ):
-            return self._token
+        fp = (tenant_id, client_id, client_secret, scope)
+        cached = self._tokens.get(fp)
+        if cached and time.time() < cached[1] - 60:
+            return cached[0]
 
         url = f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
         data = {
             "client_id": client_id,
             "client_secret": client_secret,
-            "scope": "https://graph.microsoft.com/.default",
+            "scope": scope,
             "grant_type": "client_credentials",
         }
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -39,10 +38,10 @@ class GraphClient:
                 )
             payload = resp.json()
 
-        self._token = payload["access_token"]
-        self._token_expires_at = time.time() + int(payload.get("expires_in", 3599))
-        self._token_fingerprint = fp
-        return self._token
+        token = payload["access_token"]
+        expires_at = time.time() + int(payload.get("expires_in", 3599))
+        self._tokens[fp] = (token, expires_at)
+        return token
 
     async def _get_paged(
         self,
@@ -79,6 +78,45 @@ class GraphClient:
                 pages += 1
         return results
 
+    async def query_log_analytics(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        workspace_id: str,
+        kql: str,
+    ) -> List[Dict[str, Any]]:
+        ws_id = (workspace_id or "").strip()
+        if not ws_id:
+            return []
+        token = await self.get_access_token(
+            tenant_id,
+            client_id,
+            client_secret,
+            scope="https://api.loganalytics.io/.default",
+        )
+        url = f"https://api.loganalytics.io/v1/workspaces/{ws_id}/query"
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+                json={"query": kql},
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"Log Analytics query failed ({resp.status_code}): {resp.text[:400]}"
+                )
+            payload = resp.json()
+
+        tables = payload.get("tables") or []
+        if not tables:
+            return []
+        cols = [c.get("name", "") for c in (tables[0].get("columns") or [])]
+        out: List[Dict[str, Any]] = []
+        for row in tables[0].get("rows") or []:
+            out.append({cols[i]: row[i] for i in range(min(len(cols), len(row)))})
+        return out
+
     async def fetch_sign_ins(
         self,
         tenant_id: str,
@@ -113,6 +151,45 @@ class GraphClient:
             }
             results.extend(await self._get_paged(token, base_url, params=params))
         return results
+
+    async def query_log_analytics(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        workspace_id: str,
+        kql: str,
+    ) -> List[Dict[str, Any]]:
+        ws_id = (workspace_id or "").strip()
+        if not ws_id:
+            return []
+        token = await self.get_access_token(
+            tenant_id,
+            client_id,
+            client_secret,
+            scope="https://api.loganalytics.io/.default",
+        )
+        url = f"https://api.loganalytics.io/v1/workspaces/{ws_id}/query"
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+                json={"query": kql},
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"Log Analytics query failed ({resp.status_code}): {resp.text[:400]}"
+                )
+            payload = resp.json()
+
+        tables = payload.get("tables") or []
+        if not tables:
+            return []
+        cols = [c.get("name", "") for c in (tables[0].get("columns") or [])]
+        out: List[Dict[str, Any]] = []
+        for row in tables[0].get("rows") or []:
+            out.append({cols[i]: row[i] for i in range(min(len(cols), len(row)))})
+        return out
 
     async def fetch_directory_audits(
         self,

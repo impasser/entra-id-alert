@@ -134,6 +134,23 @@
       <tbody id="auditTbody"></tbody>
     </table>
   </div>
+
+  <!-- 3. Graph API 活動異常監控規則 -->
+  <div class="card">
+    <h2>
+      <span>3. Graph API 活動異常監控規則 (MicrosoftGraphActivityLogs)</span>
+      <button class="btn btn-sm" onclick="openGraphActivityModal()">+ 新增 Graph 活動規則</button>
+    </h2>
+    <div class="hint">需先於右上角「全域設定」填入 Log Analytics Workspace ID 並勾選啟用；可針對不同 App 設定專屬 IP 白名單、工具特徵與收件者。</div>
+    <table>
+      <thead>
+        <tr>
+          <th>規則名稱</th><th>監控 AppId / IP 白名單</th><th>偵測項目 / 工具特徵</th><th>頻率</th><th>通知對象</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="gaTbody"></tbody>
+    </table>
+  </div>
 </div>
 
 <!-- Global Settings Modal -->
@@ -180,6 +197,10 @@
         <label>Telegram Bot Token (儲存後無法回讀)</label>
         <input type="password" id="telegram_bot_token" placeholder="留空表示維持目前 Token" autocomplete="new-password" />
       </div>
+      <div>
+        <label>Log Analytics Workspace ID (選填，Graph 活動監控用)</label>
+        <input type="text" id="log_analytics_workspace_id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+      </div>
     </div>
 
     <div style="margin-top:14px;">
@@ -189,6 +210,7 @@
         <label><input type="checkbox" id="monitor_non_interactive" /> 非互動式登入 (Non-Interactive)</label>
         <label><input type="checkbox" id="monitor_service_principal" /> 應用程式調用登入 (Service Principal / 非台灣IP)</label>
         <label><input type="checkbox" id="monitor_audits" /> 敏感操作稽核 (Directory Audits)</label>
+        <label><input type="checkbox" id="monitor_graph_activity" /> Graph API 活動異常 (MicrosoftGraphActivityLogs)</label>
       </div>
     </div>
 
@@ -317,6 +339,70 @@
     <div class="flex-end">
       <button class="btn btn-sec" onclick="closeModal('auditModal')">取消</button>
       <button class="btn" onclick="saveAuditRule()">儲存規則</button>
+    </div>
+  </div>
+</div>
+
+<!-- Graph Activity Rule Modal -->
+<div class="modal-backdrop" id="graphActivityModal">
+  <div class="modal" style="max-width:680px;">
+    <h3 id="gaModalTitle">新增 Graph 活動異常規則</h3>
+    <input type="hidden" id="ga_id" />
+    <div class="form-grid">
+      <div><label>規則名稱</label><input type="text" id="ga_name" placeholder="例如：CSP 特權 App 異常追蹤" /></div>
+      <div>
+        <label style="display:flex;align-items:center;justify-content:space-between;">
+          <span>彙整通知頻率</span>
+          <label style="margin:0;display:flex;align-items:center;gap:4px;color:var(--text);cursor:pointer;"><input type="checkbox" id="ga_sched_toggle" onchange="toggleFreqMode('ga')" /> 上下班分開設定</label>
+        </label>
+        <div id="ga_fixed_box"><input type="number" id="ga_digest" min="0" value="10" placeholder="分鐘 (0=即時)" /></div>
+        <div id="ga_sched_box" style="display:none;gap:6px;align-items:center;">
+          <span class="hint" style="margin:0;">上班:</span><input type="number" id="ga_work_min" min="0" value="30" style="width:64px;" />
+          <span class="hint" style="margin:0;">下班:</span><input type="number" id="ga_off_min" min="0" value="3" style="width:64px;" />
+        </div>
+      </div>
+      <div style="grid-column:1 / -1;"><label>監控應用程式 AppId (逗號分隔，* 代表全部)</label><input type="text" id="ga_app_ids" value="*" placeholder="6215127f-..., d80c76ac-..." /></div>
+      <div style="grid-column:1 / -1;"><label>允許的來源 IP 白名單 (逗號分隔，支援單一 IP 或 CIDR)</label><input type="text" id="ga_ip_whitelist" placeholder="例如：220.229.109.253, 51.53.93.149" /></div>
+    </div>
+
+    <label style="margin-top:12px;">異常偵測項目（可依個別 App 需求勾選）</label>
+    <div style="display:flex;flex-direction:column;gap:8px;margin:8px 0;">
+      <div>
+        <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_multi_ip" checked /> 同一張 Token 跨多 IP 使用 (UniqueTokenId)</label>
+        <div class="hint" style="margin-left:20px;">偵測過去 90 分鐘內，同一張已簽發的 Access Token 是否同時從 2 個以上不同 IP 呼叫 Graph API（判斷 Token 是否外洩到其他主機）。</div>
+      </div>
+      <div>
+        <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_non_wl" checked /> 從非白名單 IP 呼叫 Graph API</label>
+        <div class="hint" style="margin-left:20px;">偵測上述 AppId 是否從上方「來源 IP 白名單」以外的 IP 發出 API 請求（需填寫白名單 IP 才會生效）。</div>
+      </div>
+      <div>
+        <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_high_risk" checked /> 高風險寫入 / 敏感端點呼叫</label>
+        <div class="hint" style="margin-left:20px;">偵測 POST / PATCH / PUT / DELETE 寫入操作，或存取 addPassword、addKey、roleAssignments、delegatedAdminRelationships、messages 等敏感路徑。</div>
+      </div>
+      <div>
+        <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_susp_ua" checked /> 異常工具 / User-Agent 特徵</label>
+        <div class="hint" style="margin-left:20px;">偵測呼叫端是否使用以下勾選的腳本/工具關鍵字（例如自己的程式是 Python，可只勾 PowerShell / curl，避免誤報自己）：</div>
+        <div id="ga_ua_chips" style="margin:6px 0 6px 20px;display:flex;flex-wrap:wrap;gap:6px;"></div>
+        <input type="text" id="ga_ua_kws" value="powershell, curl, go-http" style="margin-left:20px;width:calc(100% - 20px);" placeholder="逗號分隔，例如：powershell, curl, go-http" oninput="syncChipsFromInput('ga_ua_kws','ga_ua_chips')" />
+      </div>
+      <div>
+        <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_auth_err" /> 大量未授權 / 權限試探 (HTTP 401 / 403)</label>
+        <div class="hint" style="margin-left:20px;">偵測請求遭到 Graph API 拒絕（401 未授權或 403 權限不足），可用於發現試探權限邊界的行為。</div>
+      </div>
+    </div>
+
+    <div class="form-grid" style="margin-top:8px;">
+      <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="ga_to" /></div>
+      <div><label>Email CC (逗號分隔)</label><input type="text" id="ga_cc" /></div>
+      <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ga_tg" /></div>
+    </div>
+    <div class="checks" style="margin-top:10px;">
+      <label><input type="checkbox" id="ga_save_sent" /> 保留於寄件備份</label>
+      <label><input type="checkbox" id="ga_enabled" checked /> 啟用此規則</label>
+    </div>
+    <div class="flex-end">
+      <button class="btn btn-sec" onclick="closeModal('graphActivityModal')">取消</button>
+      <button class="btn" onclick="saveGraphActivityRule()">儲存規則</button>
     </div>
   </div>
 </div>
@@ -458,6 +544,7 @@ async function loadState() {
 
   renderSigninRules();
   renderAuditRules();
+  renderGraphActivityRules();
 }
 
 function openSettingsModal() {
@@ -477,6 +564,8 @@ function openSettingsModal() {
   document.getElementById("monitor_non_interactive").checked = s.monitor_non_interactive;
   document.getElementById("monitor_service_principal").checked = s.monitor_service_principal;
   document.getElementById("monitor_audits").checked = s.monitor_audits;
+  document.getElementById("monitor_graph_activity").checked = !!s.monitor_graph_activity;
+  document.getElementById("log_analytics_workspace_id").value = s.log_analytics_workspace_id || "";
   document.getElementById("preset_monitor_platforms").value = s.preset_monitor_platforms || "";
   document.getElementById("preset_exclude_platforms").value = s.preset_exclude_platforms || "";
   document.getElementById("preset_exclude_actors").value = s.preset_exclude_actors || "";
@@ -535,6 +624,32 @@ function renderAuditRules() {
   </tr>`).join("") || `<tr><td colspan="5" style="color:var(--muted);">尚未建立敏感操作規則</td></tr>`;
 }
 
+function renderGraphActivityRules() {
+  const tb = document.getElementById("gaTbody");
+  tb.innerHTML = (STATE.graph_activity_rules || []).map(r => {
+    const checks = [
+      r.detect_multi_ip_token ? "Token多IP" : "",
+      r.detect_non_whitelist_ip && r.ip_whitelist ? "非白名單IP" : "",
+      r.detect_high_risk_ops ? "高風險寫入/端點" : "",
+      r.detect_suspicious_ua && r.suspicious_ua_keywords ? `工具(${r.suspicious_ua_keywords})` : "",
+      r.detect_auth_errors ? "401/403試探" : ""
+    ].filter(Boolean).join(", ") || "-";
+    return `<tr>
+      <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
+      <td>AppId: ${esc(r.app_ids)}<br>白名單: ${esc(r.ip_whitelist || '未設定')}</td>
+      <td>${esc(checks)}</td>
+      <td>${formatFreqText(r)}</td>
+      <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
+      <td style="white-space:nowrap;">
+        <div class="row-actions">
+          <button class="btn btn-sec btn-sm" onclick="openGraphActivityModal(${r.id})">編輯</button>
+          <button class="btn btn-danger btn-sm" onclick="delRule('graph-activity', ${r.id})">刪除</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="6" style="color:var(--muted);">尚未建立 Graph 活動異常規則</td></tr>`;
+}
+
 async function saveSettings() {
   const msg = document.getElementById("settingsMsg");
   msg.className = "msg"; msg.textContent = "儲存中...";
@@ -553,6 +668,8 @@ async function saveSettings() {
       monitor_non_interactive: document.getElementById("monitor_non_interactive").checked,
       monitor_service_principal: document.getElementById("monitor_service_principal").checked,
       monitor_audits: document.getElementById("monitor_audits").checked,
+      monitor_graph_activity: document.getElementById("monitor_graph_activity").checked,
+      log_analytics_workspace_id: document.getElementById("log_analytics_workspace_id").value,
       preset_monitor_platforms: document.getElementById("preset_monitor_platforms").value,
       preset_exclude_platforms: document.getElementById("preset_exclude_platforms").value,
       preset_exclude_actors: document.getElementById("preset_exclude_actors").value
@@ -571,8 +688,14 @@ async function testGraph() {
   msg.className = "msg"; msg.textContent = "測試連線中...";
   try {
     const r = await api("/api/test-graph", "POST");
-    msg.textContent = `Token 成功 | SignIns: ${r.signins_ok ? 'OK' : r.signins_status + ' ' + r.signins_error} | Audits: ${r.audits_ok ? 'OK' : r.audits_status + ' ' + r.audits_error}`;
-    if (!r.signins_ok || !r.audits_ok) msg.className = "msg err";
+    let text = `Token 成功 | SignIns: ${r.signins_ok ? 'OK' : r.signins_status + ' ' + r.signins_error} | Audits: ${r.audits_ok ? 'OK' : r.audits_status + ' ' + r.audits_error}`;
+    let hasErr = !r.signins_ok || !r.audits_ok;
+    if ("log_analytics_ok" in r) {
+      text += ` | LogAnalytics: ${r.log_analytics_ok ? 'OK' : r.log_analytics_error}`;
+      if (!r.log_analytics_ok) hasErr = true;
+    }
+    msg.textContent = text;
+    if (hasErr) msg.className = "msg err";
   } catch (e) {
     msg.className = "msg err"; msg.textContent = e.message;
   }
@@ -707,6 +830,61 @@ async function saveAuditRule() {
   if (id) await api(`/api/audit-rules/${id}`, "PUT", body);
   else await api("/api/audit-rules", "POST", body);
   closeModal("auditModal");
+  await loadState();
+}
+
+function openGraphActivityModal(id=null) {
+  const r = id ? (STATE.graph_activity_rules || []).find(x => x.id === id) : null;
+  document.getElementById("gaModalTitle").textContent = r ? "編輯 Graph 活動異常規則" : "新增 Graph 活動異常規則";
+  document.getElementById("ga_id").value = r ? r.id : "";
+  document.getElementById("ga_name").value = r ? r.name : "";
+  document.getElementById("ga_app_ids").value = r ? r.app_ids : "*";
+  document.getElementById("ga_ip_whitelist").value = r ? (r.ip_whitelist || "") : "";
+  document.getElementById("ga_multi_ip").checked = r ? !!r.detect_multi_ip_token : true;
+  document.getElementById("ga_non_wl").checked = r ? !!r.detect_non_whitelist_ip : true;
+  document.getElementById("ga_high_risk").checked = r ? !!r.detect_high_risk_ops : true;
+  document.getElementById("ga_susp_ua").checked = r ? !!r.detect_suspicious_ua : true;
+  document.getElementById("ga_ua_kws").value = r ? (r.suspicious_ua_keywords || "") : "powershell, curl, go-http";
+  document.getElementById("ga_auth_err").checked = r ? !!r.detect_auth_errors : false;
+  document.getElementById("ga_digest").value = r ? r.digest_interval_minutes : 10;
+  document.getElementById("ga_sched_toggle").checked = r ? !!r.use_schedule_frequency : false;
+  document.getElementById("ga_work_min").value = r ? (r.work_interval_minutes ?? 30) : 30;
+  document.getElementById("ga_off_min").value = r ? (r.off_interval_minutes ?? 3) : 3;
+  toggleFreqMode("ga");
+  document.getElementById("ga_save_sent").checked = r ? !!r.save_to_sent : false;
+  document.getElementById("ga_enabled").checked = r ? !!r.enabled : true;
+  document.getElementById("ga_to").value = r ? r.email_to : "";
+  document.getElementById("ga_cc").value = r ? r.email_cc : "";
+  document.getElementById("ga_tg").value = r ? r.telegram_chats : "";
+  renderTagChips("ga_ua_chips", "powershell, curl, python, go-http, axios", "ga_ua_kws");
+  document.getElementById("graphActivityModal").style.display = "flex";
+}
+
+async function saveGraphActivityRule() {
+  const id = document.getElementById("ga_id").value;
+  const body = {
+    name: document.getElementById("ga_name").value || "Graph 活動異常告警",
+    enabled: document.getElementById("ga_enabled").checked,
+    app_ids: document.getElementById("ga_app_ids").value || "*",
+    ip_whitelist: document.getElementById("ga_ip_whitelist").value,
+    detect_multi_ip_token: document.getElementById("ga_multi_ip").checked,
+    detect_non_whitelist_ip: document.getElementById("ga_non_wl").checked,
+    detect_high_risk_ops: document.getElementById("ga_high_risk").checked,
+    detect_suspicious_ua: document.getElementById("ga_susp_ua").checked,
+    suspicious_ua_keywords: document.getElementById("ga_ua_kws").value,
+    detect_auth_errors: document.getElementById("ga_auth_err").checked,
+    digest_interval_minutes: Number(document.getElementById("ga_digest").value || 0),
+    use_schedule_frequency: document.getElementById("ga_sched_toggle").checked,
+    work_interval_minutes: Number(document.getElementById("ga_work_min").value || 0),
+    off_interval_minutes: Number(document.getElementById("ga_off_min").value || 0),
+    save_to_sent: document.getElementById("ga_save_sent").checked,
+    email_to: document.getElementById("ga_to").value,
+    email_cc: document.getElementById("ga_cc").value,
+    telegram_chats: document.getElementById("ga_tg").value
+  };
+  if (id) await api(`/api/graph-activity-rules/${id}`, "PUT", body);
+  else await api("/api/graph-activity-rules", "POST", body);
+  closeModal("graphActivityModal");
   await loadState();
 }
 

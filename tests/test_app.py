@@ -4,8 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from app.matcher import match_audit_rule, match_signin_rule
-from app.worker import _format_signin_email, _format_utc8, _load_email_logo_attachment
+from app.matcher import match_audit_rule, match_graph_activity_rule, match_signin_rule
+from app.worker import _format_graph_activity_email, _format_signin_email, _format_utc8, _load_email_logo_attachment
 
 
 def _make_test_client():
@@ -654,3 +654,85 @@ def test_signin_exclude_platforms_with_anomaly_protection():
     # When exclude_only_normal is 0, even foreign IP is excluded
     strict_rule = {**rule, "exclude_only_normal": 0}
     assert match_signin_rule(foreign_outlook, strict_rule) is None
+
+
+def test_graph_activity_matcher_and_api_crud():
+    # Per-app rule: monitors python app d80c76ac-... with IP whitelist 51.53.93.149
+    # Only watches powershell/curl (NOT python), so normal python traffic from 51.53.93.149 is silent
+    rule = {
+        "enabled": 1,
+        "app_ids": "d80c76ac-bc40-4d3f-a792-40e4e3bd7bd4",
+        "ip_whitelist": "51.53.93.149",
+        "detect_multi_ip_token": 1,
+        "detect_non_whitelist_ip": 1,
+        "detect_high_risk_ops": 0,
+        "detect_suspicious_ua": 1,
+        "suspicious_ua_keywords": "powershell, curl",
+        "detect_auth_errors": 1,
+    }
+    ev_normal = {
+        "_event_kind": "request",
+        "TimeGenerated": "2026-12-23T15:20:00Z",
+        "AppId": "d80c76ac-bc40-4d3f-a792-40e4e3bd7bd4",
+        "IPAddress": "51.53.93.149",
+        "UserAgent": "python-httpx/0.28.1",
+        "RequestMethod": "GET",
+        "ResponseStatusCode": 200,
+        "RequestUri": "https://graph.microsoft.com/beta/auditLogs/signIns",
+    }
+    assert match_graph_activity_rule(ev_normal, rule) is None
+
+    # Different app should not match this app-specific rule
+    ev_other_app = {**ev_normal, "AppId": "6215127f-73c1-4b97-b074-42be99676b05", "IPAddress": "1.2.3.4"}
+    assert match_graph_activity_rule(ev_other_app, rule) is None
+
+    # Non-whitelist IP + powershell UA should trigger with soft explanation
+    ev_bad = {
+        **ev_normal,
+        "IPAddress": "185.220.101.45",
+        "UserAgent": "WindowsPowerShell/5.1",
+    }
+    res = match_graph_activity_rule(ev_bad, rule, app_names={"d80c76ac-bc40-4d3f-a792-40e4e3bd7bd4": "EntraAlertApp"})
+    assert res is not None
+    assert "EntraAlertApp (d80c76ac-bc40-4d3f-a792-40e4e3bd7bd4)" == res["app_id"]
+    assert any("不在設定白名單內" in r for r in res["reasons"])
+    assert any("powershell" in r for r in res["reasons"])
+
+    # Multi-IP token summary
+    ev_multi = {
+        "_event_kind": "multi_ip_token",
+        "AppId": "d80c76ac-bc40-4d3f-a792-40e4e3bd7bd4",
+        "IPs": ["51.53.93.149", "185.220.101.45"],
+        "Requests": 12,
+        "LastSeen": "2026-12-23T15:25:00Z",
+        "SampleUri": "https://graph.microsoft.com/v1.0/users",
+        "SampleUA": "curl/8.0.1",
+    }
+    res_multi = match_graph_activity_rule(ev_multi, rule)
+    assert res_multi is not None
+    assert "同一張 Token 在 2 個不同 IP 使用" in res_multi["reasons"]
+
+    email_html = _format_graph_activity_email("我的Python工具監控", [{"summary": res}, {"summary": res_multi}])
+    assert "CSP Graph API 活動異常提醒" in email_html
+    assert "協助確認是否為預期內的操作" in email_html
+
+    # API CRUD test
+    with _make_test_client() as client:
+        assert client.post(
+            "/secret-console/login",
+            json={"username": "secadmin", "password": "SuperSecretPassword123!"},
+        ).status_code == 200
+        res_create = client.post(
+            "/secret-console/api/graph-activity-rules",
+            json={
+                "name": "Python App Check",
+                "app_ids": "d80c76ac-bc40-4d3f-a792-40e4e3bd7bd4",
+                "ip_whitelist": "51.53.93.149",
+                "suspicious_ua_keywords": "powershell, curl",
+                "email_to": "me@example.com",
+            },
+        )
+        assert res_create.status_code == 200
+        state = client.get("/secret-console/api/state").json()
+        assert len(state["graph_activity_rules"]) == 1
+        assert state["settings"]["monitor_graph_activity"] is False

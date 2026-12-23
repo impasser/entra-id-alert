@@ -433,3 +433,97 @@ def match_audit_rule(
         "result": event.get("result") or "-",
         "reasons": matched_labels,
     }
+
+
+GRAPH_HIGH_RISK_URI_KEYWORDS = (
+    "addpassword",
+    "addkey",
+    "roleassignments",
+    "delegatedadminrelationships",
+    "messages",
+    "mailfolders",
+)
+
+
+def match_graph_activity_rule(
+    event: Dict[str, Any],
+    rule: Dict[str, Any],
+    app_names: Optional[Dict[str, str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Evaluate a MicrosoftGraphActivityLogs event (or multi-IP token summary) against a rule."""
+    if not rule.get("enabled"):
+        return None
+
+    app_id = (event.get("AppId") or "").strip()
+    app_filters = _split_csv(rule.get("app_ids", "*"))
+    if "*" not in app_filters:
+        if not app_id or app_id.lower() not in app_filters:
+            return None
+
+    kind = event.get("_event_kind", "request")
+    reasons: List[str] = []
+
+    if kind == "multi_ip_token":
+        if not rule.get("detect_multi_ip_token"):
+            return None
+        ips = event.get("IPs") or []
+        ip_display = ", ".join(str(x) for x in ips if x) or "-"
+        reasons.append(f"同一張 Token 在 {len(ips)} 個不同 IP 使用")
+        req_count = event.get("Requests") or 0
+        method_status = f"共 {req_count} 次呼叫"
+        raw_uri = (event.get("SampleUri") or "").strip()
+        ua = (event.get("SampleUA") or "").strip() or "-"
+        event_time = event.get("LastSeen") or ""
+    else:
+        ip_addr = (event.get("IPAddress") or "").strip()
+        ip_display = ip_addr or "-"
+        ua = (event.get("UserAgent") or "").strip() or "-"
+        method = (event.get("RequestMethod") or "").strip().upper()
+        status_code = int(event.get("ResponseStatusCode") or 0)
+        raw_uri = (event.get("RequestUri") or "").strip()
+        event_time = event.get("TimeGenerated") or ""
+        method_status = f"{method} / HTTP {status_code}"
+
+        whitelist_raw = (rule.get("ip_whitelist") or "").strip()
+        if (
+            rule.get("detect_non_whitelist_ip")
+            and whitelist_raw
+            and not _is_ip_in_whitelist(ip_addr, whitelist_raw)
+        ):
+            reasons.append(f"來源 IP ({ip_display}) 不在設定白名單內")
+
+        if rule.get("detect_high_risk_ops"):
+            uri_lower = raw_uri.lower()
+            if method in {"POST", "PATCH", "PUT", "DELETE"} or any(
+                kw in uri_lower for kw in GRAPH_HIGH_RISK_URI_KEYWORDS
+            ):
+                reasons.append(f"寫入或敏感端點呼叫 ({method})")
+
+        if rule.get("detect_suspicious_ua"):
+            ua_kws = _split_csv(rule.get("suspicious_ua_keywords", ""))
+            ua_lower = ua.lower()
+            matched_ua = [kw for kw in ua_kws if kw in ua_lower]
+            if matched_ua:
+                reasons.append(f"符合關注工具特徵 ({', '.join(matched_ua)})")
+
+        if rule.get("detect_auth_errors") and status_code in {401, 403}:
+            reasons.append(f"未授權或權限不足試探 (HTTP {status_code})")
+
+    if not reasons:
+        return None
+
+    sp_lookup = {k.lower(): v for k, v in (app_names or {}).items() if v}
+    app_label = sp_lookup.get(app_id.lower())
+    app_display = f"{app_label} ({app_id})" if app_label else (app_id or "-")
+    short_uri = (raw_uri[:110] + "...") if len(raw_uri) > 113 else (raw_uri or "-")
+
+    return {
+        "kind": "graph_activity",
+        "time": event_time,
+        "app_id": app_display,
+        "ip": ip_display,
+        "user_agent": ua,
+        "method_status": method_status,
+        "uri": short_uri,
+        "reasons": reasons,
+    }
