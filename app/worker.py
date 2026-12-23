@@ -82,6 +82,7 @@ def _wrap_email_card(
     table_html: str,
     eyebrow: str = "CSP 帳號安全通知",
     has_logo: bool = False,
+    accent_solid: str = "#1e3a8a",
 ) -> str:
     now_dt = datetime.datetime.now(UTC8)
     now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S (UTC+8)")
@@ -94,10 +95,11 @@ def _wrap_email_card(
     return (
         "<div style='background:#f3f4f6;padding:20px 12px;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft JhengHei\",sans-serif;color:#1f2937;'>"
         "<div style='max-width:1060px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);'>"
-        f"<div style='background:{accent_bg};padding:18px 24px;color:#ffffff;'>"
-        f"<div style='font-size:12px;opacity:0.88;letter-spacing:0.4px;'>{html.escape(eyebrow)}</div>"
-        f"<div style='font-size:18px;font-weight:700;margin-top:4px;'>{html.escape(title)}</div>"
-        "</div>"
+        "<table width='100%' cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;'>"
+        f"<tr><td bgcolor='{accent_solid}' style='background-color:{accent_solid};background-image:{accent_bg};padding:18px 24px;color:#ffffff;font-family:\"Microsoft JhengHei\",sans-serif;'>"
+        f"<div style='font-size:12px;color:#e2e8f0;letter-spacing:0.4px;'>{html.escape(eyebrow)}</div>"
+        f"<div style='font-size:18px;font-weight:700;margin-top:4px;color:#ffffff;'>{html.escape(title)}</div>"
+        "</td></tr></table>"
         "<div style='padding:20px 24px;'>"
         f"<p style='margin:0 0 14px;font-size:14px;color:#374151;line-height:1.5;'>{subtitle}</p>"
         f"{table_html}"
@@ -169,6 +171,7 @@ def _format_signin_email(
         title=title,
         subtitle=subtitle,
         accent_bg="linear-gradient(135deg,#1e3a8a,#2563eb)",
+        accent_solid="#1e3a8a",
         table_html=table_html,
         eyebrow="CSP 帳號安全通知",
         has_logo=has_logo,
@@ -226,6 +229,7 @@ def _format_audit_email(
         title=f"敏感操作告警：{rule_name}（共 {len(items)} 筆）",
         subtitle=subtitle,
         accent_bg="linear-gradient(135deg,#991b1b,#dc2626)",
+        accent_solid="#991b1b",
         table_html=table_html,
         has_logo=has_logo,
     )
