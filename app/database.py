@@ -122,6 +122,13 @@ class Database:
                 );
 
                 INSERT OR IGNORE INTO poller_state (id) VALUES (1);
+
+                CREATE TABLE IF NOT EXISTS tenant_cache (
+                    tenant_id TEXT PRIMARY KEY,
+                    display_name TEXT NOT NULL DEFAULT '',
+                    default_domain TEXT NOT NULL DEFAULT '',
+                    updated_at_epoch INTEGER NOT NULL DEFAULT 0
+                );
                 """
             )
             cols = {
@@ -469,6 +476,43 @@ class Database:
                     status,
                     error[:1000],
                 ),
+            )
+
+    def get_cached_tenant(
+        self, tenant_id: str, max_age_seconds: int = 7 * 86400
+    ) -> Optional[Dict[str, str]]:
+        tid = (tenant_id or "").strip().lower()
+        if not tid:
+            return None
+        cutoff = int(time.time()) - max_age_seconds
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT display_name, default_domain
+                FROM tenant_cache
+                WHERE tenant_id = ? AND updated_at_epoch >= ?
+                """,
+                (tid, cutoff),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def upsert_cached_tenant(
+        self, tenant_id: str, display_name: str, default_domain: str
+    ) -> None:
+        tid = (tenant_id or "").strip().lower()
+        if not tid:
+            return
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO tenant_cache (tenant_id, display_name, default_domain, updated_at_epoch)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(tenant_id) DO UPDATE SET
+                    display_name = excluded.display_name,
+                    default_domain = excluded.default_domain,
+                    updated_at_epoch = excluded.updated_at_epoch
+                """,
+                (tid, display_name.strip(), default_domain.strip(), int(time.time())),
             )
 
     def get_dashboard_stats(self) -> Dict[str, Any]:

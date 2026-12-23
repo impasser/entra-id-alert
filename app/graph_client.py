@@ -56,10 +56,14 @@ class GraphClient:
         current_params = params
         headers = {"Authorization": f"Bearer {token}"}
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             pages = 0
             while url and pages < max_pages:
-                resp = await client.get(url, headers=headers, params=current_params)
+                try:
+                    resp = await client.get(url, headers=headers, params=current_params)
+                except httpx.TimeoutException:
+                    await asyncio.sleep(3)
+                    resp = await client.get(url, headers=headers, params=current_params)
                 if resp.status_code == 429:
                     retry_after = int(resp.headers.get("Retry-After", "5"))
                     await asyncio.sleep(min(retry_after, 30))
@@ -159,6 +163,36 @@ class GraphClient:
             pass
         self._sp_name_cache[sid] = None
         return None
+
+    async def resolve_tenant_info(
+        self,
+        tenant_id: str,
+        client_id: str,
+        client_secret: str,
+        target_tenant_id: str,
+    ) -> Dict[str, str]:
+        tid = (target_tenant_id or "").strip().lower()
+        if not tid:
+            return {"display_name": "", "default_domain": ""}
+        try:
+            token = await self.get_access_token(tenant_id, client_id, client_secret)
+            url = (
+                "https://graph.microsoft.com/v1.0/tenantRelationships/"
+                f"findTenantInformationByTenantId(tenantId='{tid}')"
+            )
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    url, headers={"Authorization": f"Bearer {token}"}
+                )
+            if resp.status_code == 200:
+                data = resp.json()
+                return {
+                    "display_name": (data.get("displayName") or "").strip(),
+                    "default_domain": (data.get("defaultDomainName") or "").strip(),
+                }
+        except Exception:
+            pass
+        return {"display_name": "", "default_domain": ""}
 
     async def send_mail(
         self,

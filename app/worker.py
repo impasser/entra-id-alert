@@ -131,12 +131,18 @@ def _format_signin_email(
             else f"<span style='display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.35;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
         )
         mfa_str = s.get("mfa_status") or "-"
+        app_cell = html.escape(s.get("app", ""))
+        if s.get("target_tenant"):
+            app_cell += (
+                "<br><span style='color:#1d4ed8;font-size:11.5px;font-weight:600;'>"
+                f"↳ 目標客戶: {html.escape(s['target_tenant'])}</span>"
+            )
         rows_html.append(
             f"<tr style='background:{bg};'>"
             f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{_format_utc8_two_lines(s.get('time', ''))}</td>"
             f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;font-weight:600;color:#111827;word-break:break-word;'>{html.escape(s.get('actor', ''))}</td>"
             f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;'>{html.escape(type_label)}</td>"
-            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('app', ''))}</td>"
+            f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{app_cell}</td>"
             f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;white-space:nowrap;font-family:monospace;'>{html.escape(s.get('ip', ''))}</td>"
             f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{html.escape(s.get('location', ''))}</td>"
             f"<td style='padding:8px;border-bottom:1px solid #e5e7eb;'>{html.escape(mfa_str)}</td>"
@@ -183,9 +189,14 @@ def _format_signin_telegram(rule_name: str, items: List[Dict[str, Any]]) -> str:
     for item in items[:20]:
         s = item["summary"]
         type_label = SIGNIN_TYPE_LABELS.get(s.get("subtype", ""), s.get("subtype", ""))
+        target_line = (
+            f"\n  目標客戶: {html.escape(s['target_tenant'])}"
+            if s.get("target_tenant")
+            else ""
+        )
         lines.append(
             f"\n• <b>{html.escape(s.get('actor', ''))}</b> [{html.escape(type_label)}]\n"
-            f"  平台: {html.escape(s.get('app', ''))} | 狀態: {html.escape(s.get('status', ''))}\n"
+            f"  平台: {html.escape(s.get('app', ''))} | 狀態: {html.escape(s.get('status', ''))}{target_line}\n"
             f"  MFA: {html.escape(s.get('mfa_status') or '-')}\n"
             f"  IP: {html.escape(s.get('ip', ''))} ({html.escape(s.get('location', ''))})\n"
             f"  時間 (UTC+8): {html.escape(_format_utc8(s.get('time', '')))}"
@@ -307,6 +318,25 @@ class AlertWorker:
                     for rule in signin_rules:
                         matched = match_signin_rule(ev, rule)
                         if matched:
+                            res_tid = matched.get("resource_tenant_id")
+                            if res_tid and not matched.get("target_tenant"):
+                                cached = self.db.get_cached_tenant(res_tid)
+                                if cached is None:
+                                    cached = await self.graph.resolve_tenant_info(
+                                        tenant_id, client_id, client_secret, res_tid
+                                    )
+                                    if cached.get("display_name") or cached.get("default_domain"):
+                                        self.db.upsert_cached_tenant(
+                                            res_tid,
+                                            cached.get("display_name", ""),
+                                            cached.get("default_domain", ""),
+                                        )
+                                disp = cached.get("display_name", "")
+                                dom = cached.get("default_domain", "")
+                                if disp and dom:
+                                    matched["target_tenant"] = f"{disp} ({dom})"
+                                else:
+                                    matched["target_tenant"] = disp or dom or res_tid
                             self.db.enqueue_notification("signin", rule["id"], ev_id, matched)
 
             if cfg["monitor_audits"]:
@@ -348,7 +378,8 @@ class AlertWorker:
             self.db.update_poller_state("Healthy", "")
         except Exception as exc:
             logger.exception("Poll failed")
-            self.db.update_poller_state("Error", str(exc))
+            err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+            self.db.update_poller_state("Error", err_msg)
 
     async def dispatch_once(self) -> None:
         cfg = self.db.get_settings_internal()
@@ -411,7 +442,8 @@ class AlertWorker:
                     )
                 except Exception as exc:
                     logger.exception("Dispatch failed for %s rule %s", rule_type, rule["id"])
-                    self.db.update_poller_state("Dispatch Error", str(exc))
+                    err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+                    self.db.update_poller_state("Dispatch Error", err_msg)
 
     async def check_secret_expiry_once(self) -> None:
         cfg = self.db.get_settings_internal()

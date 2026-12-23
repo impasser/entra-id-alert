@@ -279,7 +279,15 @@ def match_signin_rule(
         short_reason = (reason[:42] + "...") if len(reason) > 45 else reason
         status_text = f"失敗：{short_reason}" if short_reason else f"失敗 ({error_code})"
 
-    return {
+    home_tid = (event.get("homeTenantId") or "").strip().lower()
+    res_tid = (event.get("resourceTenantId") or "").strip().lower()
+    cross_type = (event.get("crossTenantAccessType") or "").strip()
+    is_cross_tenant = bool(res_tid) and (
+        (bool(home_tid) and res_tid != home_tid)
+        or (bool(cross_type) and cross_type.lower() != "none")
+    )
+
+    out: Dict[str, Any] = {
         "kind": "signin",
         "subtype": subtype,
         "time": event.get("createdDateTime", ""),
@@ -291,6 +299,11 @@ def match_signin_rule(
         "status": status_text,
         "reasons": reasons,
     }
+    if is_cross_tenant:
+        out["resource_tenant_id"] = res_tid
+        if cross_type and cross_type.lower() != "none":
+            out["cross_tenant_type"] = cross_type
+    return out
 
 
 def match_audit_rule(

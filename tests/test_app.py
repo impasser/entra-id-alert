@@ -537,3 +537,41 @@ def test_audit_exclude_keywords():
     res_real = match_audit_rule(ev_real, rule)
     assert res_real is not None
     assert "角色指派 / 群組提權" in res_real["reasons"]
+
+
+def test_cross_tenant_target_customer_formatting():
+    rule = {
+        "enabled": 1,
+        "accounts": "*",
+        "platforms": "",
+        "include_interactive": 1,
+        "include_non_interactive": 0,
+        "include_service_principal": 0,
+        "notify_success": 1,
+        "notify_failure": 0,
+        "notify_non_tw": 0,
+    }
+    ev_jump = {
+        "id": "jump-1",
+        "createdDateTime": "2026-12-23T03:20:00Z",
+        "userPrincipalName": "engineer@weblinkcsp.onmicrosoft.com",
+        "appDisplayName": "Azure Portal",
+        "signInEventTypes": ["interactiveUser"],
+        "homeTenantId": "11111111-1111-1111-1111-111111111111",
+        "resourceTenantId": "22222222-2222-2222-2222-222222222222",
+        "crossTenantAccessType": "serviceProvider",
+        "ipAddress": "61.219.174.61",
+        "location": {"countryOrRegion": "TW", "city": "Taipei"},
+        "status": {"errorCode": 0},
+    }
+    summary = match_signin_rule(ev_jump, rule)
+    assert summary is not None
+    assert summary["resource_tenant_id"] == "22222222-2222-2222-2222-222222222222"
+    summary["target_tenant"] = "Contoso Taiwan (contosotw.onmicrosoft.com)"
+
+    email_html = _format_signin_email("CSP", [{"summary": summary}])
+    assert "目標客戶: Contoso Taiwan (contosotw.onmicrosoft.com)" in email_html
+
+    from app.worker import _format_signin_telegram
+    tg_text = _format_signin_telegram("CSP", [ {"summary": summary} ])
+    assert "目標客戶: Contoso Taiwan (contosotw.onmicrosoft.com)" in tg_text
