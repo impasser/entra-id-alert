@@ -25,6 +25,25 @@ SIGNIN_TYPE_LABELS: Dict[str, str] = {
 }
 
 
+def is_work_hours_taiwan(dt_utc8: Optional[datetime.datetime] = None) -> bool:
+    """Return True if dt_utc8 is Mon-Fri 09:00-12:00 or 13:00-18:00 (UTC+8)."""
+    now = dt_utc8 or datetime.datetime.now(UTC8)
+    if now.weekday() >= 5:  # Saturday=5, Sunday=6
+        return False
+    minutes = now.hour * 60 + now.minute
+    return (9 * 60 <= minutes < 12 * 60) or (13 * 60 <= minutes < 18 * 60)
+
+
+def get_effective_interval_minutes(
+    rule: Dict[str, Any], dt_utc8: Optional[datetime.datetime] = None
+) -> int:
+    if not rule.get("use_schedule_frequency"):
+        return max(0, int(rule.get("digest_interval_minutes", 0)))
+    if is_work_hours_taiwan(dt_utc8):
+        return max(0, int(rule.get("work_interval_minutes", 30)))
+    return max(0, int(rule.get("off_interval_minutes", 3)))
+
+
 def _split_addrs(raw: str) -> List[str]:
     return [x.strip() for x in (raw or "").split(",") if x.strip()]
 
@@ -400,7 +419,7 @@ class AlertWorker:
                 pending = self.db.get_pending_for_rule(rule_type, rule["id"])
                 if not pending:
                     continue
-                interval_sec = int(rule.get("digest_interval_minutes", 0)) * 60
+                interval_sec = get_effective_interval_minutes(rule) * 60
                 last_sent = int(rule.get("last_notified_at", 0))
                 if interval_sec > 0 and (now - last_sent) < interval_sec:
                     continue

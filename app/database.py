@@ -74,6 +74,9 @@ class Database:
                     ip_whitelist TEXT NOT NULL DEFAULT '',
                     notify_non_whitelist_ip INTEGER NOT NULL DEFAULT 0,
                     digest_interval_minutes INTEGER NOT NULL DEFAULT 10,
+                    use_schedule_frequency INTEGER NOT NULL DEFAULT 0,
+                    work_interval_minutes INTEGER NOT NULL DEFAULT 30,
+                    off_interval_minutes INTEGER NOT NULL DEFAULT 3,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
                     telegram_chats TEXT NOT NULL DEFAULT '',
@@ -88,6 +91,9 @@ class Database:
                     custom_keywords TEXT NOT NULL DEFAULT '',
                     exclude_keywords TEXT NOT NULL DEFAULT '',
                     digest_interval_minutes INTEGER NOT NULL DEFAULT 0,
+                    use_schedule_frequency INTEGER NOT NULL DEFAULT 0,
+                    work_interval_minutes INTEGER NOT NULL DEFAULT 30,
+                    off_interval_minutes INTEGER NOT NULL DEFAULT 3,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
                     telegram_chats TEXT NOT NULL DEFAULT '',
@@ -143,6 +149,15 @@ class Database:
                 conn.execute(
                     "ALTER TABLE signin_rules ADD COLUMN notify_non_whitelist_ip INTEGER NOT NULL DEFAULT 0"
                 )
+            for col_name, col_def in (
+                ("use_schedule_frequency", "INTEGER NOT NULL DEFAULT 0"),
+                ("work_interval_minutes", "INTEGER NOT NULL DEFAULT 30"),
+                ("off_interval_minutes", "INTEGER NOT NULL DEFAULT 3"),
+            ):
+                if col_name not in cols:
+                    conn.execute(
+                        f"ALTER TABLE signin_rules ADD COLUMN {col_name} {col_def}"
+                    )
             audit_cols = {
                 row["name"]
                 for row in conn.execute("PRAGMA table_info(audit_rules)").fetchall()
@@ -151,6 +166,15 @@ class Database:
                 conn.execute(
                     "ALTER TABLE audit_rules ADD COLUMN exclude_keywords TEXT NOT NULL DEFAULT ''"
                 )
+            for col_name, col_def in (
+                ("use_schedule_frequency", "INTEGER NOT NULL DEFAULT 0"),
+                ("work_interval_minutes", "INTEGER NOT NULL DEFAULT 30"),
+                ("off_interval_minutes", "INTEGER NOT NULL DEFAULT 3"),
+            ):
+                if col_name not in audit_cols:
+                    conn.execute(
+                        f"ALTER TABLE audit_rules ADD COLUMN {col_name} {col_def}"
+                    )
 
     def get_settings_public(self) -> Dict[str, Any]:
         with self._conn() as conn:
@@ -272,6 +296,9 @@ class Database:
             payload.get("ip_whitelist", "").strip(),
             int(bool(payload.get("notify_non_whitelist_ip", False))),
             max(0, int(payload.get("digest_interval_minutes", 10))),
+            int(bool(payload.get("use_schedule_frequency", False))),
+            max(0, int(payload.get("work_interval_minutes", 30))),
+            max(0, int(payload.get("off_interval_minutes", 3))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
             payload.get("telegram_chats", "").strip(),
@@ -285,8 +312,9 @@ class Database:
                         include_interactive, include_non_interactive, include_service_principal,
                         notify_success, notify_failure, notify_non_tw,
                         ip_whitelist, notify_non_whitelist_ip,
-                        digest_interval_minutes, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
+                        email_to, email_cc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -298,7 +326,8 @@ class Database:
                     include_interactive = ?, include_non_interactive = ?, include_service_principal = ?,
                     notify_success = ?, notify_failure = ?, notify_non_tw = ?,
                     ip_whitelist = ?, notify_non_whitelist_ip = ?,
-                    digest_interval_minutes = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                    digest_interval_minutes = ?, use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
+                    email_to = ?, email_cc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
@@ -338,6 +367,9 @@ class Database:
             payload.get("custom_keywords", "").strip(),
             payload.get("exclude_keywords", "").strip(),
             max(0, int(payload.get("digest_interval_minutes", 0))),
+            int(bool(payload.get("use_schedule_frequency", False))),
+            max(0, int(payload.get("work_interval_minutes", 30))),
+            max(0, int(payload.get("off_interval_minutes", 3))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
             payload.get("telegram_chats", "").strip(),
@@ -348,8 +380,9 @@ class Database:
                     """
                     INSERT INTO audit_rules (
                         name, enabled, categories, custom_keywords, exclude_keywords,
-                        digest_interval_minutes, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
+                        email_to, email_cc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -358,7 +391,8 @@ class Database:
                 """
                 UPDATE audit_rules SET
                     name = ?, enabled = ?, categories = ?, custom_keywords = ?, exclude_keywords = ?,
-                    digest_interval_minutes = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                    digest_interval_minutes = ?, use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
+                    email_to = ?, email_cc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),

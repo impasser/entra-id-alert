@@ -67,6 +67,9 @@ class SigninRulePayload(BaseModel):
     ip_whitelist: str = ""
     notify_non_whitelist_ip: bool = False
     digest_interval_minutes: int = 10
+    use_schedule_frequency: bool = False
+    work_interval_minutes: int = 30
+    off_interval_minutes: int = 3
     email_to: str = ""
     email_cc: str = ""
     telegram_chats: str = ""
@@ -79,6 +82,9 @@ class AuditRulePayload(BaseModel):
     custom_keywords: str = ""
     exclude_keywords: str = ""
     digest_interval_minutes: int = 0
+    use_schedule_frequency: bool = False
+    work_interval_minutes: int = 30
+    off_interval_minutes: int = 3
     email_to: str = ""
     email_cc: str = ""
     telegram_chats: str = ""

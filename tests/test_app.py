@@ -575,3 +575,35 @@ def test_cross_tenant_target_customer_formatting():
     from app.worker import _format_signin_telegram
     tg_text = _format_signin_telegram("CSP", [ {"summary": summary} ])
     assert "目標客戶: Contoso Taiwan (contosotw.onmicrosoft.com)" in tg_text
+
+
+def test_schedule_frequency_taiwan_work_off_hours():
+    import datetime
+    from app.worker import UTC8, get_effective_interval_minutes, is_work_hours_taiwan
+
+    # 2026-12-23 is Wednesday
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 8, 59, tzinfo=UTC8)) is False
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 9, 0, tzinfo=UTC8)) is True
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 11, 59, tzinfo=UTC8)) is True
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 12, 0, tzinfo=UTC8)) is False
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 12, 59, tzinfo=UTC8)) is False
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 13, 0, tzinfo=UTC8)) is True
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 17, 59, tzinfo=UTC8)) is True
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 23, 18, 0, tzinfo=UTC8)) is False
+    # 2026-12-26 is Saturday, 2026-12-27 is Sunday
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 26, 10, 0, tzinfo=UTC8)) is False
+    assert is_work_hours_taiwan(datetime.datetime(2026, 12, 27, 15, 0, tzinfo=UTC8)) is False
+
+    fixed_rule = {
+        "use_schedule_frequency": 0,
+        "digest_interval_minutes": 2,
+        "work_interval_minutes": 30,
+        "off_interval_minutes": 3,
+    }
+    assert get_effective_interval_minutes(fixed_rule, datetime.datetime(2026, 12, 23, 10, 0, tzinfo=UTC8)) == 2
+    assert get_effective_interval_minutes(fixed_rule, datetime.datetime(2026, 12, 23, 20, 0, tzinfo=UTC8)) == 2
+
+    sched_rule = {**fixed_rule, "use_schedule_frequency": 1}
+    assert get_effective_interval_minutes(sched_rule, datetime.datetime(2026, 12, 23, 10, 0, tzinfo=UTC8)) == 30
+    assert get_effective_interval_minutes(sched_rule, datetime.datetime(2026, 12, 23, 12, 30, tzinfo=UTC8)) == 3
+    assert get_effective_interval_minutes(sched_rule, datetime.datetime(2026, 12, 26, 10, 0, tzinfo=UTC8)) == 3

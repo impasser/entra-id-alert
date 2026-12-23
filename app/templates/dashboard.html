@@ -205,7 +205,16 @@
     <input type="hidden" id="sr_id" />
     <div class="form-grid">
       <div><label>規則名稱</label><input type="text" id="sr_name" placeholder="例如：高權限管理員監控" /></div>
-      <div><label>彙整通知頻率 (分鐘，0=即時)</label><input type="number" id="sr_digest" min="0" value="10" /></div>
+      <div id="sr_fixed_wrap"><label>全天候通知頻率 (分鐘，0=即時)</label><input type="number" id="sr_digest" min="0" value="10" /></div>
+      <div style="grid-column:1 / -1;">
+        <div class="checks" style="margin:2px 0;">
+          <label><input type="checkbox" id="sr_sched_toggle" onchange="toggleScheduleFields('sr')" /> 依上下班時段區分頻率（未勾選＝全天候單一頻率，適合春節／連假）</label>
+        </div>
+        <div id="sr_sched_wrap" class="form-grid" style="display:none;margin-top:8px;">
+          <div><label>上班時間頻率 (分鐘，週一～五 09:00-12:00 / 13:00-18:00)</label><input type="number" id="sr_work_min" min="0" value="30" /></div>
+          <div><label>下班／假日頻率 (分鐘，0=即時，其餘時段與週六日)</label><input type="number" id="sr_off_min" min="0" value="3" /></div>
+        </div>
+      </div>
       <div><label>監控帳號 / App (逗號分隔，* 代表全部)</label><input type="text" id="sr_accounts" value="*" /></div>
       <div><label>登入平台關鍵字 (逗號分隔，留空=全部)</label><input type="text" id="sr_platforms" placeholder="Partner Center, Azure CLI, Microsoft 365" /></div>
       <div style="grid-column:1 / -1;"><label>允許的來源 IP 白名單 (逗號分隔，支援單一 IP 或 CIDR，例如 1.2.3.4, 203.0.113.0/24)</label><input type="text" id="sr_ip_whitelist" placeholder="留空表示不限制 IP" /></div>
@@ -243,7 +252,16 @@
     <input type="hidden" id="ar_id" />
     <div class="form-grid">
       <div><label>規則名稱</label><input type="text" id="ar_name" placeholder="例如：高風險異動即時告警" /></div>
-      <div><label>彙整通知頻率 (分鐘，0=即時)</label><input type="number" id="ar_digest" min="0" value="0" /></div>
+      <div id="ar_fixed_wrap"><label>全天候通知頻率 (分鐘，0=即時)</label><input type="number" id="ar_digest" min="0" value="0" /></div>
+      <div style="grid-column:1 / -1;">
+        <div class="checks" style="margin:2px 0;">
+          <label><input type="checkbox" id="ar_sched_toggle" onchange="toggleScheduleFields('ar')" /> 依上下班時段區分頻率（未勾選＝全天候單一頻率，適合春節／連假）</label>
+        </div>
+        <div id="ar_sched_wrap" class="form-grid" style="display:none;margin-top:8px;">
+          <div><label>上班時間頻率 (分鐘，週一～五 09:00-12:00 / 13:00-18:00)</label><input type="number" id="ar_work_min" min="0" value="30" /></div>
+          <div><label>下班／假日頻率 (分鐘，0=即時，其餘時段與週六日)</label><input type="number" id="ar_off_min" min="0" value="3" /></div>
+        </div>
+      </div>
     </div>
     <label style="margin-top:10px;">監控敏感操作類別</label>
     <div class="checks">
@@ -309,6 +327,23 @@ function formatAccounts(raw) {
   const items = String(raw || "*").split(",").map(x => x.trim()).filter(Boolean);
   if (items.length <= 1) return `帳號: ${esc(items[0] || "*")}`;
   return `帳號:<br>${items.map(x => esc(x)).join("<br>")}`;
+}
+
+function fmtFreq(min) {
+  return Number(min) === 0 ? "即時" : `${min} 分鐘`;
+}
+
+function formatRuleFrequency(r) {
+  if (r.use_schedule_frequency) {
+    return `上班: ${fmtFreq(r.work_interval_minutes ?? 30)}<br>下班/假日: ${fmtFreq(r.off_interval_minutes ?? 3)}`;
+  }
+  return `全天候: ${fmtFreq(r.digest_interval_minutes ?? 0)}`;
+}
+
+function toggleScheduleFields(prefix) {
+  const useSched = document.getElementById(`${prefix}_sched_toggle`).checked;
+  document.getElementById(`${prefix}_fixed_wrap`).style.display = useSched ? "none" : "block";
+  document.getElementById(`${prefix}_sched_wrap`).style.display = useSched ? "grid" : "none";
 }
 
 function formatUtc8(isoStr) {
@@ -398,7 +433,7 @@ function renderSigninRules() {
       <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
       <td>${formatAccounts(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${wlInfo}</td>
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
-      <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
+      <td>${formatRuleFrequency(r)}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
       <td style="white-space:nowrap;">
         <div class="row-actions">
@@ -415,7 +450,7 @@ function renderAuditRules() {
   tb.innerHTML = STATE.audit_rules.map(r => `<tr>
     <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
     <td>類別: ${esc((r.categories||[]).join(', '))}<br>關鍵字: ${esc(r.custom_keywords || '-')}<br>排除: ${esc(r.exclude_keywords || '-')}</td>
-    <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
+    <td>${formatRuleFrequency(r)}</td>
     <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
     <td style="white-space:nowrap;">
       <div class="row-actions">
@@ -491,6 +526,10 @@ function openSigninModal(id=null) {
   document.getElementById("sr_id").value = r ? r.id : "";
   document.getElementById("sr_name").value = r ? r.name : "";
   document.getElementById("sr_digest").value = r ? r.digest_interval_minutes : 10;
+  document.getElementById("sr_sched_toggle").checked = r ? !!r.use_schedule_frequency : false;
+  document.getElementById("sr_work_min").value = r && r.work_interval_minutes != null ? r.work_interval_minutes : 30;
+  document.getElementById("sr_off_min").value = r && r.off_interval_minutes != null ? r.off_interval_minutes : 3;
+  toggleScheduleFields("sr");
   document.getElementById("sr_accounts").value = r ? r.accounts : "*";
   document.getElementById("sr_platforms").value = r ? r.platforms : "";
   document.getElementById("sr_ip_whitelist").value = r ? (r.ip_whitelist || "") : "";
@@ -524,6 +563,9 @@ async function saveSigninRule() {
     ip_whitelist: document.getElementById("sr_ip_whitelist").value,
     notify_non_whitelist_ip: document.getElementById("sr_non_wl").checked,
     digest_interval_minutes: Number(document.getElementById("sr_digest").value || 0),
+    use_schedule_frequency: document.getElementById("sr_sched_toggle").checked,
+    work_interval_minutes: Number(document.getElementById("sr_work_min").value || 0),
+    off_interval_minutes: Number(document.getElementById("sr_off_min").value || 0),
     email_to: document.getElementById("sr_to").value,
     email_cc: document.getElementById("sr_cc").value,
     telegram_chats: document.getElementById("sr_tg").value
@@ -540,6 +582,10 @@ function openAuditModal(id=null) {
   document.getElementById("ar_id").value = r ? r.id : "";
   document.getElementById("ar_name").value = r ? r.name : "";
   document.getElementById("ar_digest").value = r ? r.digest_interval_minutes : 0;
+  document.getElementById("ar_sched_toggle").checked = r ? !!r.use_schedule_frequency : false;
+  document.getElementById("ar_work_min").value = r && r.work_interval_minutes != null ? r.work_interval_minutes : 30;
+  document.getElementById("ar_off_min").value = r && r.off_interval_minutes != null ? r.off_interval_minutes : 3;
+  toggleScheduleFields("ar");
   document.getElementById("ar_kw").value = r ? r.custom_keywords : "";
   document.getElementById("ar_exclude").value = r ? (r.exclude_keywords || "") : "";
   document.getElementById("ar_to").value = r ? r.email_to : "";
@@ -561,6 +607,9 @@ async function saveAuditRule() {
     custom_keywords: document.getElementById("ar_kw").value,
     exclude_keywords: document.getElementById("ar_exclude").value,
     digest_interval_minutes: Number(document.getElementById("ar_digest").value || 0),
+    use_schedule_frequency: document.getElementById("ar_sched_toggle").checked,
+    work_interval_minutes: Number(document.getElementById("ar_work_min").value || 0),
+    off_interval_minutes: Number(document.getElementById("ar_off_min").value || 0),
     email_to: document.getElementById("ar_to").value,
     email_cc: document.getElementById("ar_cc").value,
     telegram_chats: document.getElementById("ar_tg").value
