@@ -10,6 +10,7 @@ class GraphClient:
     def __init__(self) -> None:
         self._tokens: Dict[Tuple[str, str, str, str], Tuple[str, float]] = {}
         self._sp_name_cache: Dict[str, Optional[str]] = {}
+        self._sp_lookup_forbidden: bool = False
 
     async def get_access_token(
         self,
@@ -219,26 +220,34 @@ class GraphClient:
         client_id: str,
         client_secret: str,
         sp_id: str,
+        by_app_id: bool = False,
     ) -> Optional[str]:
         sid = (sp_id or "").strip().lower()
-        if not sid:
+        if not sid or self._sp_lookup_forbidden:
             return None
-        if sid in self._sp_name_cache:
-            return self._sp_name_cache[sid]
+        cache_key = f"app:{sid}" if by_app_id else sid
+        if cache_key in self._sp_name_cache:
+            return self._sp_name_cache[cache_key]
         try:
             token = await self.get_access_token(tenant_id, client_id, client_secret)
-            url = f"https://graph.microsoft.com/v1.0/servicePrincipals/{sid}?$select=displayName"
+            url = (
+                f"https://graph.microsoft.com/v1.0/servicePrincipals(appId='{sid}')?$select=displayName"
+                if by_app_id
+                else f"https://graph.microsoft.com/v1.0/servicePrincipals/{sid}?$select=displayName"
+            )
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(
                     url, headers={"Authorization": f"Bearer {token}"}
                 )
             if resp.status_code == 200:
                 name = (resp.json().get("displayName") or "").strip() or None
-                self._sp_name_cache[sid] = name
+                self._sp_name_cache[cache_key] = name
                 return name
+            if resp.status_code == 403:
+                self._sp_lookup_forbidden = True
         except Exception:
             pass
-        self._sp_name_cache[sid] = None
+        self._sp_name_cache[cache_key] = None
         return None
 
     async def resolve_tenant_info(

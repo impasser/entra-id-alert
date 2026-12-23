@@ -496,7 +496,7 @@ class AlertWorker:
                             aid = (row.get("AppId") or "").strip()
                             if aid and aid.lower() not in app_names_cache:
                                 nm = await self.graph.resolve_service_principal_name(
-                                    tenant_id, client_id, client_secret, aid
+                                    tenant_id, client_id, client_secret, aid, by_app_id=True
                                 )
                                 if nm:
                                     app_names_cache[aid.lower()] = nm
@@ -539,7 +539,7 @@ class AlertWorker:
                             aid = (row.get("AppId") or "").strip()
                             if aid and aid.lower() not in app_names_cache:
                                 nm = await self.graph.resolve_service_principal_name(
-                                    tenant_id, client_id, client_secret, aid
+                                    tenant_id, client_id, client_secret, aid, by_app_id=True
                                 )
                                 if nm:
                                     app_names_cache[aid.lower()] = nm
