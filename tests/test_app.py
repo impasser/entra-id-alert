@@ -736,3 +736,106 @@ def test_graph_activity_matcher_and_api_crud():
         state = client.get("/secret-console/api/state").json()
         assert len(state["graph_activity_rules"]) == 1
         assert state["settings"]["monitor_graph_activity"] is False
+
+
+def test_hidden_bcc_not_saved_to_sent_items():
+    import asyncio
+    from app.crypto import SecretBox
+    from app.database import Database
+    from app.worker import AlertWorker
+
+    tmpdir = tempfile.mkdtemp()
+    settings = Settings(
+        admin_path="/secret-console",
+        admin_username="secadmin",
+        admin_password="SuperSecretPassword123!",
+        app_secret_key="unit-test-secret-key-32-bytes-long!!",
+        db_path=os.path.join(tmpdir, "bcc.db"),
+        poll_interval_seconds=120,
+        lookback_minutes=15,
+        retention_hours=24,
+        port=8000,
+    )
+    db = Database(settings.db_path, SecretBox(settings.app_secret_key))
+    db.update_settings(
+        {
+            "tenant_id": "t1",
+            "client_id": "c1",
+            "client_secret": "sec1",
+            "sender_mailbox": "alert@example.com",
+        }
+    )
+    rid = db.upsert_signin_rule(
+        {
+            "name": "BCC Rule",
+            "enabled": True,
+            "save_to_sent": True,
+            "digest_interval_minutes": 0,
+            "email_to": "user@example.com",
+            "email_cc": "lead@example.com",
+            "email_bcc": "sec-dept@example.com, audit@example.com",
+        }
+    )
+    db.enqueue_notification(
+        "signin",
+        rid,
+        "ev-bcc-1",
+        {
+            "kind": "signin",
+            "subtype": "interactive",
+            "time": "2026-12-23T17:00:00Z",
+            "actor": "user@example.com",
+            "app": "Azure Portal",
+            "ip": "220.135.81.43",
+            "location": "TW",
+            "mfa_status": "已通過",
+            "status": "成功",
+            "reasons": ["登入成功"],
+        },
+    )
+
+    sent_calls = []
+
+    class FakeGraph:
+        async def send_mail(
+            self,
+            tenant_id,
+            client_id,
+            client_secret,
+            sender_mailbox,
+            to_emails,
+            cc_emails,
+            subject,
+            html_body,
+            inline_attachments=None,
+            save_to_sent_items=False,
+        ):
+            sent_calls.append(
+                {
+                    "to": to_emails,
+                    "cc": cc_emails,
+                    "save_to_sent_items": save_to_sent_items,
+                }
+            )
+
+    worker = AlertWorker(db, FakeGraph(), settings)
+    asyncio.run(worker.dispatch_once())
+
+    assert len(sent_calls) == 3
+    # Primary email saves to Sent Items (since save_to_sent=True) and contains NO BCC
+    assert sent_calls[0] == {
+        "to": ["user@example.com"],
+        "cc": ["lead@example.com"],
+        "save_to_sent_items": True,
+    }
+    # Each BCC copy is sent independently with save_to_sent_items=False
+    assert sent_calls[1] == {
+        "to": ["sec-dept@example.com"],
+        "cc": [],
+        "save_to_sent_items": False,
+    }
+    assert sent_calls[2] == {
+        "to": ["audit@example.com"],
+        "cc": [],
+        "save_to_sent_items": False,
+    }

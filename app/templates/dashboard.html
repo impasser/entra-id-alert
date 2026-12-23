@@ -286,6 +286,7 @@
     <div class="form-grid">
       <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="sr_to" /></div>
       <div><label>Email CC (逗號分隔)</label><input type="text" id="sr_cc" /></div>
+      <div><label>Email 密件副本 BCC (逗號分隔，不顯於收件人與寄件備份)</label><input type="text" id="sr_bcc" /></div>
       <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="sr_tg" /></div>
     </div>
     <div class="flex-end">
@@ -330,6 +331,7 @@
       </div>
       <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="ar_to" /></div>
       <div><label>Email CC (逗號分隔)</label><input type="text" id="ar_cc" /></div>
+      <div><label>Email 密件副本 BCC (逗號分隔，不顯於收件人與寄件備份)</label><input type="text" id="ar_bcc" /></div>
       <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ar_tg" /></div>
     </div>
     <div class="checks">
@@ -394,6 +396,7 @@
     <div class="form-grid" style="margin-top:8px;">
       <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="ga_to" /></div>
       <div><label>Email CC (逗號分隔)</label><input type="text" id="ga_cc" /></div>
+      <div><label>Email 密件副本 BCC (逗號分隔，不顯於收件人與寄件備份)</label><input type="text" id="ga_bcc" /></div>
       <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ga_tg" /></div>
     </div>
     <div class="checks" style="margin-top:10px;">
@@ -597,7 +600,7 @@ function renderSigninRules() {
       <td>${formatAccounts(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${exclInfo}${wlInfo}</td>
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
       <td>${formatRuleFrequency(r)}${r.save_to_sent ? '<br><span class="badge badge-ok" style="margin-top:4px;">存寄件備份</span>' : ''}</td>
-      <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
+      <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>BCC: ${esc(r.email_bcc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
       <td style="white-space:nowrap;">
         <div class="row-actions">
           <button class="btn btn-sec btn-sm" onclick="openSigninModal(${r.id})">編輯</button>
@@ -614,7 +617,7 @@ function renderAuditRules() {
     <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
     <td>類別: ${esc((r.categories||[]).join(', '))}<br>關鍵字: ${esc(r.custom_keywords || '-')}<br>排除: ${esc(r.exclude_keywords || '-')}</td>
     <td>${formatRuleFrequency(r)}</td>
-    <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
+    <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>BCC: ${esc(r.email_bcc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
     <td style="white-space:nowrap;">
       <div class="row-actions">
         <button class="btn btn-sec btn-sm" onclick="openAuditModal(${r.id})">編輯</button>
@@ -639,7 +642,7 @@ function renderGraphActivityRules() {
       <td>AppId: ${esc(r.app_ids)}<br>白名單: ${esc(r.ip_whitelist || '未設定')}</td>
       <td>${esc(checks)}</td>
       <td>${formatRuleFrequency(r)}${r.save_to_sent ? '<br><span class="badge badge-ok" style="margin-top:4px;">存寄件備份</span>' : ''}</td>
-      <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
+      <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>BCC: ${esc(r.email_bcc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
       <td style="white-space:nowrap;">
         <div class="row-actions">
           <button class="btn btn-sec btn-sm" onclick="openGraphActivityModal(${r.id})">編輯</button>
@@ -746,6 +749,7 @@ function openSigninModal(id=null) {
   document.getElementById("sr_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("sr_to").value = r ? r.email_to : "";
   document.getElementById("sr_cc").value = r ? r.email_cc : "";
+  document.getElementById("sr_bcc").value = r ? (r.email_bcc || "") : "";
   document.getElementById("sr_tg").value = r ? r.telegram_chats : "";
   const s = (STATE && STATE.settings) || {};
   renderPresetChips("sr_plat_chips", "sr_platforms", s.preset_monitor_platforms || "");
@@ -777,6 +781,7 @@ async function saveSigninRule() {
     save_to_sent: document.getElementById("sr_save_sent").checked,
     email_to: document.getElementById("sr_to").value,
     email_cc: document.getElementById("sr_cc").value,
+    email_bcc: document.getElementById("sr_bcc").value,
     telegram_chats: document.getElementById("sr_tg").value
   };
   if (id) await api(`/api/signin-rules/${id}`, "PUT", body);
@@ -799,6 +804,7 @@ function openAuditModal(id=null) {
   document.getElementById("ar_exclude").value = r ? (r.exclude_keywords || "") : "";
   document.getElementById("ar_to").value = r ? r.email_to : "";
   document.getElementById("ar_cc").value = r ? r.email_cc : "";
+  document.getElementById("ar_bcc").value = r ? (r.email_bcc || "") : "";
   document.getElementById("ar_tg").value = r ? r.telegram_chats : "";
   document.getElementById("ar_save_sent").checked = r ? !!r.save_to_sent : false;
   document.getElementById("ar_enabled").checked = r ? !!r.enabled : true;
@@ -825,6 +831,7 @@ async function saveAuditRule() {
     save_to_sent: document.getElementById("ar_save_sent").checked,
     email_to: document.getElementById("ar_to").value,
     email_cc: document.getElementById("ar_cc").value,
+    email_bcc: document.getElementById("ar_bcc").value,
     telegram_chats: document.getElementById("ar_tg").value
   };
   if (id) await api(`/api/audit-rules/${id}`, "PUT", body);
@@ -855,6 +862,7 @@ function openGraphActivityModal(id=null) {
   document.getElementById("ga_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("ga_to").value = r ? r.email_to : "";
   document.getElementById("ga_cc").value = r ? r.email_cc : "";
+  document.getElementById("ga_bcc").value = r ? (r.email_bcc || "") : "";
   document.getElementById("ga_tg").value = r ? r.telegram_chats : "";
   renderPresetChips("ga_ua_chips", "ga_ua_kws", "powershell, curl, python, go-http, axios");
   document.getElementById("graphActivityModal").style.display = "flex";
@@ -880,6 +888,7 @@ async function saveGraphActivityRule() {
     save_to_sent: document.getElementById("ga_save_sent").checked,
     email_to: document.getElementById("ga_to").value,
     email_cc: document.getElementById("ga_cc").value,
+    email_bcc: document.getElementById("ga_bcc").value,
     telegram_chats: document.getElementById("ga_tg").value
   };
   if (id) await api(`/api/graph-activity-rules/${id}`, "PUT", body);

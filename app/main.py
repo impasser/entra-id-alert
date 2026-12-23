@@ -80,6 +80,7 @@ class SigninRulePayload(BaseModel):
     save_to_sent: bool = False
     email_to: str = ""
     email_cc: str = ""
+    email_bcc: str = ""
     telegram_chats: str = ""
 
 
@@ -96,6 +97,7 @@ class AuditRulePayload(BaseModel):
     save_to_sent: bool = False
     email_to: str = ""
     email_cc: str = ""
+    email_bcc: str = ""
     telegram_chats: str = ""
 
 
@@ -117,6 +119,7 @@ class GraphActivityRulePayload(BaseModel):
     save_to_sent: bool = False
     email_to: str = ""
     email_cc: str = ""
+    email_bcc: str = ""
     telegram_chats: str = ""
 
 

@@ -582,6 +582,7 @@ class AlertWorker:
                 rule_name = rule.get("name", "通知")
                 to_list = _split_addrs(rule.get("email_to", ""))
                 cc_list = _split_addrs(rule.get("email_cc", ""))
+                bcc_list = _split_addrs(rule.get("email_bcc", ""))
                 tg_list = _split_addrs(rule.get("telegram_chats", ""))
 
                 logo_att = _load_email_logo_attachment(self.settings.db_path)
@@ -601,7 +602,13 @@ class AlertWorker:
                     tg_text = _format_graph_activity_telegram(rule_name, pending)
 
                 try:
-                    if to_list and cfg["sender_mailbox"] and cfg["tenant_id"] and cfg["client_id"] and cfg["client_secret"]:
+                    can_mail = bool(
+                        cfg["sender_mailbox"]
+                        and cfg["tenant_id"]
+                        and cfg["client_id"]
+                        and cfg["client_secret"]
+                    )
+                    if can_mail and to_list:
                         await self.graph.send_mail(
                             cfg["tenant_id"],
                             cfg["client_id"],
@@ -614,6 +621,22 @@ class AlertWorker:
                             inline_attachments=[logo_att] if logo_att else None,
                             save_to_sent_items=bool(rule.get("save_to_sent", False)),
                         )
+                    # Send hidden BCC copies independently with save_to_sent_items=False so
+                    # neither recipients nor Sent Items contain any trace of BCC recipients.
+                    if can_mail and bcc_list:
+                        for bcc_addr in bcc_list:
+                            await self.graph.send_mail(
+                                cfg["tenant_id"],
+                                cfg["client_id"],
+                                cfg["client_secret"],
+                                cfg["sender_mailbox"],
+                                [bcc_addr],
+                                [],
+                                subject,
+                                email_html,
+                                inline_attachments=[logo_att] if logo_att else None,
+                                save_to_sent_items=False,
+                            )
                     if tg_list and cfg["telegram_bot_token"]:
                         tg_errs = await send_telegram_messages(
                             cfg["telegram_bot_token"], tg_list, tg_text

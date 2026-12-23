@@ -87,6 +87,7 @@ class Database:
                     save_to_sent INTEGER NOT NULL DEFAULT 0,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
+                    email_bcc TEXT NOT NULL DEFAULT '',
                     telegram_chats TEXT NOT NULL DEFAULT '',
                     last_notified_at INTEGER NOT NULL DEFAULT 0
                 );
@@ -105,6 +106,7 @@ class Database:
                     save_to_sent INTEGER NOT NULL DEFAULT 0,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
+                    email_bcc TEXT NOT NULL DEFAULT '',
                     telegram_chats TEXT NOT NULL DEFAULT '',
                     last_notified_at INTEGER NOT NULL DEFAULT 0
                 );
@@ -128,6 +130,7 @@ class Database:
                     save_to_sent INTEGER NOT NULL DEFAULT 0,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
+                    email_bcc TEXT NOT NULL DEFAULT '',
                     telegram_chats TEXT NOT NULL DEFAULT '',
                     last_notified_at INTEGER NOT NULL DEFAULT 0
                 );
@@ -188,6 +191,7 @@ class Database:
                 ("save_to_sent", "INTEGER NOT NULL DEFAULT 0"),
                 ("exclude_platforms", "TEXT NOT NULL DEFAULT ''"),
                 ("exclude_only_normal", "INTEGER NOT NULL DEFAULT 1"),
+                ("email_bcc", "TEXT NOT NULL DEFAULT ''"),
             ):
                 if col_name not in cols:
                     conn.execute(
@@ -230,6 +234,7 @@ class Database:
                 ("work_interval_minutes", "INTEGER NOT NULL DEFAULT 30"),
                 ("off_interval_minutes", "INTEGER NOT NULL DEFAULT 3"),
                 ("save_to_sent", "INTEGER NOT NULL DEFAULT 0"),
+                ("email_bcc", "TEXT NOT NULL DEFAULT ''"),
             ):
                 if col_name not in audit_cols:
                     conn.execute(
@@ -379,6 +384,7 @@ class Database:
             int(bool(payload.get("save_to_sent", False))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
+            payload.get("email_bcc", "").strip(),
             payload.get("telegram_chats", "").strip(),
         )
         with self._conn() as conn:
@@ -391,8 +397,8 @@ class Database:
                         notify_success, notify_failure, notify_non_tw,
                         ip_whitelist, notify_non_whitelist_ip,
                         digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
-                        save_to_sent, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        save_to_sent, email_to, email_cc, email_bcc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -405,7 +411,7 @@ class Database:
                     notify_success = ?, notify_failure = ?, notify_non_tw = ?,
                     ip_whitelist = ?, notify_non_whitelist_ip = ?,
                     digest_interval_minutes = ?, use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
-                    save_to_sent = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                    save_to_sent = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
@@ -451,6 +457,7 @@ class Database:
             int(bool(payload.get("save_to_sent", False))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
+            payload.get("email_bcc", "").strip(),
             payload.get("telegram_chats", "").strip(),
         )
         with self._conn() as conn:
@@ -460,8 +467,8 @@ class Database:
                     INSERT INTO audit_rules (
                         name, enabled, categories, custom_keywords, exclude_keywords,
                         digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
-                        save_to_sent, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        save_to_sent, email_to, email_cc, email_bcc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -471,7 +478,7 @@ class Database:
                 UPDATE audit_rules SET
                     name = ?, enabled = ?, categories = ?, custom_keywords = ?, exclude_keywords = ?,
                     digest_interval_minutes = ?, use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
-                    save_to_sent = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                    save_to_sent = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
@@ -515,6 +522,7 @@ class Database:
             int(bool(payload.get("save_to_sent", False))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
+            payload.get("email_bcc", "").strip(),
             payload.get("telegram_chats", "").strip(),
         )
         with self._conn() as conn:
@@ -527,8 +535,8 @@ class Database:
                         detect_high_risk_ops, detect_suspicious_ua, suspicious_ua_keywords,
                         detect_auth_errors, digest_interval_minutes,
                         use_schedule_frequency, work_interval_minutes, off_interval_minutes,
-                        save_to_sent, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        save_to_sent, email_to, email_cc, email_bcc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -541,7 +549,7 @@ class Database:
                     detect_high_risk_ops = ?, detect_suspicious_ua = ?, suspicious_ua_keywords = ?,
                     detect_auth_errors = ?, digest_interval_minutes = ?,
                     use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
-                    save_to_sent = ?, email_to = ?, email_cc = ?, telegram_chats = ?
+                    save_to_sent = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
