@@ -75,6 +75,9 @@ def _load_email_logo_attachment(db_path: str) -> Optional[Dict[str, str]]:
     return None
 
 
+EMAIL_FONT = "\"Microsoft JhengHei\",\"Segoe UI\",Arial,sans-serif"
+
+
 def _wrap_email_card(
     title: str,
     subtitle: str,
@@ -93,25 +96,27 @@ def _wrap_email_card(
         else ""
     )
     return (
-        "<div style='background:#f3f4f6;padding:20px 12px;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Microsoft JhengHei\",sans-serif;color:#1f2937;'>"
-        "<div style='max-width:1060px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);'>"
-        "<table width='100%' cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;'>"
-        f"<tr><td bgcolor='{accent_solid}' style='background-color:{accent_solid};background-image:{accent_bg};padding:18px 24px;color:#ffffff;font-family:\"Microsoft JhengHei\",sans-serif;'>"
-        f"<div style='font-size:12px;color:#e2e8f0;letter-spacing:0.4px;'>{html.escape(eyebrow)}</div>"
-        f"<div style='font-size:18px;font-weight:700;margin-top:4px;color:#ffffff;'>{html.escape(title)}</div>"
-        "</td></tr></table>"
-        "<div style='padding:20px 24px;'>"
-        f"<p style='margin:0 0 14px;font-size:14px;color:#374151;line-height:1.5;'>{subtitle}</p>"
+        f"<table width='100%' cellpadding='0' cellspacing='0' border='0' bgcolor='#f3f4f6' style='background-color:#f3f4f6;font-family:{EMAIL_FONT};color:#1f2937;'>"
+        "<tr><td align='center' style='padding:20px 12px;'>"
+        "<!--[if mso]><table width='980' cellpadding='0' cellspacing='0' border='0' align='center'><tr><td><![endif]-->"
+        f"<table width='100%' cellpadding='0' cellspacing='0' border='0' bgcolor='#ffffff' style='max-width:980px;width:100%;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.05);font-family:{EMAIL_FONT};'>"
+        f"<tr><td bgcolor='{accent_solid}' style='background-color:{accent_solid};background-image:{accent_bg};padding:18px 24px;color:#ffffff;font-family:{EMAIL_FONT};'>"
+        f"<div style='font-size:12px;color:#e2e8f0;letter-spacing:0.4px;font-family:{EMAIL_FONT};'>{html.escape(eyebrow)}</div>"
+        f"<div style='font-size:18px;font-weight:700;margin-top:4px;color:#ffffff;font-family:{EMAIL_FONT};'>{html.escape(title)}</div>"
+        "</td></tr>"
+        f"<tr><td style='padding:20px 24px;font-family:{EMAIL_FONT};'>"
+        f"<p style='margin:0 0 14px;font-size:14px;color:#374151;line-height:1.5;font-family:{EMAIL_FONT};'>{subtitle}</p>"
         f"{table_html}"
-        "</div>"
-        "<div style='background:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 24px;text-align:center;font-size:12px;color:#6b7280;line-height:1.7;'>"
+        "</td></tr>"
+        f"<tr><td bgcolor='#f9fafb' style='background-color:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 24px;text-align:center;font-size:12px;color:#6b7280;line-height:1.7;font-family:{EMAIL_FONT};'>"
         f"{logo_html}"
         f"<div>© {now_dt.year} Weblink International Inc. All rights reserved.</div>"
         "<div>此郵件由 CSP 自動化安全通知系統發送。</div>"
         f"<div>This is an automated message. Please do not reply. ｜ 發送時間：{now_str}</div>"
-        "</div>"
-        "</div>"
-        "</div>"
+        "</td></tr>"
+        "</table>"
+        "<!--[if mso]></td></tr></table><![endif]-->"
+        "</td></tr></table>"
     )
 
 
@@ -126,7 +131,7 @@ def _format_signin_email(
         status_str = s.get("status", "")
         is_ok = status_str == "成功"
         status_badge = (
-            "<span style='display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.35;background:#dcfce7;color:#166534;'>成功</span>"
+            "<span style='display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.35;white-space:nowrap;background:#dcfce7;color:#166534;'>成功</span>"
             if is_ok
             else f"<span style='display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.35;background:#fee2e2;color:#991b1b;'>{html.escape(status_str)}</span>"
         )
@@ -151,7 +156,7 @@ def _format_signin_email(
         )
     table_html = (
         "<div style='overflow-x:auto;'>"
-        "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e5e7eb;'>"
+        f"<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e5e7eb;font-family:{EMAIL_FONT};'>"
         "<thead><tr style='background:#f8fafc;color:#475569;text-align:left;'>"
         "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;white-space:nowrap;'>台灣時間</th>"
         "<th style='padding:9px 8px;border-bottom:2px solid #e2e8f0;'>帳號 / 應用程式</th>"
@@ -225,7 +230,7 @@ def _format_audit_email(
         )
     table_html = (
         "<div style='overflow-x:auto;'>"
-        "<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;'>"
+        f"<table cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;font-family:{EMAIL_FONT};'>"
         "<thead><tr style='background:#fef2f2;color:#7f1d1d;text-align:left;'>"
         "<th style='padding:10px;border-bottom:2px solid #fecaca;white-space:nowrap;'>台灣時間</th>"
         "<th style='padding:10px;border-bottom:2px solid #fecaca;'>操作動作</th>"
