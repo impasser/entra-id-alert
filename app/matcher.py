@@ -240,16 +240,25 @@ def match_signin_rule(
         reasons.append(label)
     ip_addr = (event.get("ipAddress") or "").strip()
     whitelist_raw = (rule.get("ip_whitelist") or "").strip()
-    if (
-        rule.get("notify_non_whitelist_ip")
-        and whitelist_raw
+    is_non_whitelist = bool(
+        whitelist_raw
         and error_code not in SESSION_REFRESH_ERROR_CODES
         and not _is_ip_in_whitelist(ip_addr, whitelist_raw)
-    ):
+    )
+    if rule.get("notify_non_whitelist_ip") and is_non_whitelist:
         reasons.append(f"非白名單 IP ({ip_addr or '未知'})")
 
     if not reasons:
         return None
+
+    exclude_platforms = _split_csv(rule.get("exclude_platforms", ""))
+    if exclude_platforms:
+        plat_haystack = f"{app_name} {res_name}".lower()
+        if any(ep in plat_haystack for ep in exclude_platforms):
+            has_anomaly = (not is_success) or is_non_tw or is_non_whitelist
+            exclude_only_normal = rule.get("exclude_only_normal", True)
+            if (not exclude_only_normal) or (not has_anomaly):
+                return None
 
     actor = (
         event.get("userPrincipalName")

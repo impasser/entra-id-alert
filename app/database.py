@@ -54,6 +54,9 @@ class Database:
                     monitor_non_interactive INTEGER NOT NULL DEFAULT 1,
                     monitor_service_principal INTEGER NOT NULL DEFAULT 1,
                     monitor_audits INTEGER NOT NULL DEFAULT 1,
+                    preset_monitor_platforms TEXT NOT NULL DEFAULT 'Azure Portal, Microsoft 365 Admin portal, Partner Center, Microsoft Entra admin center, Azure CLI, Microsoft Graph Command Line Tools',
+                    preset_exclude_platforms TEXT NOT NULL DEFAULT 'Office365 Shell WCSS-Client, One Outlook Web, Microsoft Teams',
+                    preset_exclude_actors TEXT NOT NULL DEFAULT 'EntraGDAP, MCAPI Authorization Prod, AssistAPI',
                     updated_at TEXT NOT NULL DEFAULT ''
                 );
 
@@ -65,6 +68,8 @@ class Database:
                     enabled INTEGER NOT NULL DEFAULT 1,
                     accounts TEXT NOT NULL DEFAULT '*',
                     platforms TEXT NOT NULL DEFAULT '',
+                    exclude_platforms TEXT NOT NULL DEFAULT '',
+                    exclude_only_normal INTEGER NOT NULL DEFAULT 1,
                     include_interactive INTEGER NOT NULL DEFAULT 1,
                     include_non_interactive INTEGER NOT NULL DEFAULT 0,
                     include_service_principal INTEGER NOT NULL DEFAULT 0,
@@ -156,10 +161,34 @@ class Database:
                 ("work_interval_minutes", "INTEGER NOT NULL DEFAULT 30"),
                 ("off_interval_minutes", "INTEGER NOT NULL DEFAULT 3"),
                 ("save_to_sent", "INTEGER NOT NULL DEFAULT 0"),
+                ("exclude_platforms", "TEXT NOT NULL DEFAULT ''"),
+                ("exclude_only_normal", "INTEGER NOT NULL DEFAULT 1"),
             ):
                 if col_name not in cols:
                     conn.execute(
                         f"ALTER TABLE signin_rules ADD COLUMN {col_name} {col_def}"
+                    )
+            settings_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(app_settings)").fetchall()
+            }
+            for col_name, col_def in (
+                (
+                    "preset_monitor_platforms",
+                    "TEXT NOT NULL DEFAULT 'Azure Portal, Microsoft 365 Admin portal, Partner Center, Microsoft Entra admin center, Azure CLI, Microsoft Graph Command Line Tools'",
+                ),
+                (
+                    "preset_exclude_platforms",
+                    "TEXT NOT NULL DEFAULT 'Office365 Shell WCSS-Client, One Outlook Web, Microsoft Teams'",
+                ),
+                (
+                    "preset_exclude_actors",
+                    "TEXT NOT NULL DEFAULT 'EntraGDAP, MCAPI Authorization Prod, AssistAPI'",
+                ),
+            ):
+                if col_name not in settings_cols:
+                    conn.execute(
+                        f"ALTER TABLE app_settings ADD COLUMN {col_name} {col_def}"
                     )
             audit_cols = {
                 row["name"]
@@ -198,6 +227,9 @@ class Database:
             "monitor_non_interactive": bool(data["monitor_non_interactive"]),
             "monitor_service_principal": bool(data["monitor_service_principal"]),
             "monitor_audits": bool(data["monitor_audits"]),
+            "preset_monitor_platforms": data.get("preset_monitor_platforms", ""),
+            "preset_exclude_platforms": data.get("preset_exclude_platforms", ""),
+            "preset_exclude_actors": data.get("preset_exclude_actors", ""),
             "updated_at": data["updated_at"],
         }
 
@@ -249,6 +281,9 @@ class Database:
                     monitor_non_interactive = ?,
                     monitor_service_principal = ?,
                     monitor_audits = ?,
+                    preset_monitor_platforms = ?,
+                    preset_exclude_platforms = ?,
+                    preset_exclude_actors = ?,
                     updated_at = ?
                 WHERE id = 1
                 """,
@@ -266,6 +301,9 @@ class Database:
                     int(bool(payload.get("monitor_non_interactive", True))),
                     int(bool(payload.get("monitor_service_principal", True))),
                     int(bool(payload.get("monitor_audits", True))),
+                    payload.get("preset_monitor_platforms", "").strip(),
+                    payload.get("preset_exclude_platforms", "").strip(),
+                    payload.get("preset_exclude_actors", "").strip(),
                     time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 ),
             )
@@ -291,6 +329,8 @@ class Database:
             int(bool(payload.get("enabled", True))),
             payload.get("accounts", "*").strip() or "*",
             payload.get("platforms", "").strip(),
+            payload.get("exclude_platforms", "").strip(),
+            int(bool(payload.get("exclude_only_normal", True))),
             int(bool(payload.get("include_interactive", True))),
             int(bool(payload.get("include_non_interactive", False))),
             int(bool(payload.get("include_service_principal", False))),
@@ -313,13 +353,13 @@ class Database:
                 cur = conn.execute(
                     """
                     INSERT INTO signin_rules (
-                        name, enabled, accounts, platforms,
+                        name, enabled, accounts, platforms, exclude_platforms, exclude_only_normal,
                         include_interactive, include_non_interactive, include_service_principal,
                         notify_success, notify_failure, notify_non_tw,
                         ip_whitelist, notify_non_whitelist_ip,
                         digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
                         save_to_sent, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -327,7 +367,7 @@ class Database:
             conn.execute(
                 """
                 UPDATE signin_rules SET
-                    name = ?, enabled = ?, accounts = ?, platforms = ?,
+                    name = ?, enabled = ?, accounts = ?, platforms = ?, exclude_platforms = ?, exclude_only_normal = ?,
                     include_interactive = ?, include_non_interactive = ?, include_service_principal = ?,
                     notify_success = ?, notify_failure = ?, notify_non_tw = ?,
                     ip_whitelist = ?, notify_non_whitelist_ip = ?,

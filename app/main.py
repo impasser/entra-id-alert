@@ -51,6 +51,9 @@ class SettingsPayload(BaseModel):
     monitor_non_interactive: bool = True
     monitor_service_principal: bool = True
     monitor_audits: bool = True
+    preset_monitor_platforms: str = "Azure Portal, Microsoft 365 Admin portal, Partner Center, Microsoft Entra admin center, Azure CLI, Microsoft Graph Command Line Tools"
+    preset_exclude_platforms: str = "Office365 Shell WCSS-Client, One Outlook Web, Microsoft Teams"
+    preset_exclude_actors: str = "EntraGDAP, MCAPI Authorization Prod, AssistAPI"
 
 
 class SigninRulePayload(BaseModel):
@@ -58,6 +61,8 @@ class SigninRulePayload(BaseModel):
     enabled: bool = True
     accounts: str = "*"
     platforms: str = ""
+    exclude_platforms: str = ""
+    exclude_only_normal: bool = True
     include_interactive: bool = True
     include_non_interactive: bool = False
     include_service_principal: bool = False

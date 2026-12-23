@@ -607,3 +607,50 @@ def test_schedule_frequency_taiwan_work_off_hours():
     assert get_effective_interval_minutes(sched_rule, datetime.datetime(2026, 12, 23, 10, 0, tzinfo=UTC8)) == 30
     assert get_effective_interval_minutes(sched_rule, datetime.datetime(2026, 12, 23, 12, 30, tzinfo=UTC8)) == 3
     assert get_effective_interval_minutes(sched_rule, datetime.datetime(2026, 12, 26, 10, 0, tzinfo=UTC8)) == 3
+
+
+def test_signin_exclude_platforms_with_anomaly_protection():
+    rule = {
+        "enabled": 1,
+        "accounts": "*",
+        "platforms": "",
+        "exclude_platforms": "Office365 Shell WCSS-Client, One Outlook Web",
+        "exclude_only_normal": 1,
+        "include_interactive": 1,
+        "include_non_interactive": 0,
+        "include_service_principal": 0,
+        "notify_success": 1,
+        "notify_failure": 1,
+        "notify_non_tw": 1,
+        "ip_whitelist": "61.219.174.61",
+        "notify_non_whitelist_ip": 1,
+    }
+    normal_outlook = {
+        "id": "p1",
+        "createdDateTime": "2026-12-23T09:00:00Z",
+        "userPrincipalName": "alice@example.com",
+        "appDisplayName": "One Outlook Web",
+        "signInEventTypes": ["interactiveUser"],
+        "ipAddress": "61.219.174.61",
+        "location": {"countryOrRegion": "TW", "city": "Taipei"},
+        "status": {"errorCode": 0},
+    }
+    assert match_signin_rule(normal_outlook, rule) is None
+
+    normal_shell = {**normal_outlook, "id": "p2", "appDisplayName": "Office365 Shell WCSS-Client"}
+    assert match_signin_rule(normal_shell, rule) is None
+
+    # Anomaly (non-TW / non-whitelist IP) MUST still alert even on excluded platform
+    foreign_outlook = {
+        **normal_outlook,
+        "id": "p3",
+        "ipAddress": "45.33.32.156",
+        "location": {"countryOrRegion": "US", "city": "Fremont"},
+    }
+    res_foreign = match_signin_rule(foreign_outlook, rule)
+    assert res_foreign is not None
+    assert "非台灣登入 (US)" in res_foreign["reasons"]
+
+    # When exclude_only_normal is 0, even foreign IP is excluded
+    strict_rule = {**rule, "exclude_only_normal": 0}
+    assert match_signin_rule(foreign_outlook, strict_rule) is None

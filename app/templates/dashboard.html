@@ -70,6 +70,14 @@
     .modal h3 { margin: 0 0 14px; font-size: 16px; }
     .flex-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      padding: 3px 9px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card2); color: var(--muted);
+      user-select: none;
+    }
+    .chip:hover { border-color: var(--primary); color: var(--text); }
+    .chip.active { background: rgba(59,130,246,.22); border-color: var(--primary); color: #93c5fd; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -184,6 +192,15 @@
       </div>
     </div>
 
+    <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
+      <label style="font-weight:600;color:var(--text);margin-bottom:8px;">常用平台與排除標籤庫 (逗號分隔，供下方規則快速點選)</label>
+      <div class="form-grid">
+        <div><label>常用監控平台清單</label><input type="text" id="preset_monitor_platforms" /></div>
+        <div><label>常用排除平台清單</label><input type="text" id="preset_exclude_platforms" /></div>
+        <div style="grid-column:1 / -1;"><label>常用排除執行者清單 (敏感操作)</label><input type="text" id="preset_exclude_actors" /></div>
+      </div>
+    </div>
+
     <div class="msg" id="settingsMsg"></div>
     <div class="flex-end" style="justify-content:space-between;flex-wrap:wrap;">
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -216,7 +233,16 @@
         </div>
       </div>
       <div><label>監控帳號 / App (逗號分隔，* 代表全部)</label><input type="text" id="sr_accounts" value="*" /></div>
-      <div><label>登入平台關鍵字 (逗號分隔，留空=全部)</label><input type="text" id="sr_platforms" placeholder="Partner Center, Azure CLI, Microsoft 365" /></div>
+      <div>
+        <label>登入平台關鍵字 (逗號分隔，留空=全部)</label>
+        <input type="text" id="sr_platforms" placeholder="Partner Center, Azure CLI, Microsoft 365" oninput="refreshChipHighlights('sr_plat_chips','sr_platforms')" />
+        <div id="sr_plat_chips" class="chip-row"></div>
+      </div>
+      <div style="grid-column:1 / -1;">
+        <label>排除登入平台 (逗號分隔，點選常用噪音或自行輸入)</label>
+        <input type="text" id="sr_exclude_platforms" placeholder="Office365 Shell WCSS-Client, One Outlook Web" oninput="refreshChipHighlights('sr_excl_chips','sr_exclude_platforms')" />
+        <div id="sr_excl_chips" class="chip-row"></div>
+      </div>
       <div style="grid-column:1 / -1;"><label>允許的來源 IP 白名單 (逗號分隔，支援單一 IP 或 CIDR，例如 1.2.3.4, 203.0.113.0/24)</label><input type="text" id="sr_ip_whitelist" placeholder="留空表示不限制 IP" /></div>
     </div>
     <label style="margin-top:10px;">監控登入類型</label>
@@ -231,6 +257,7 @@
       <label><input type="checkbox" id="sr_fail" /> 登入失敗</label>
       <label><input type="checkbox" id="sr_nontw" /> 非台灣 IP 登入 (含條件式存取 / MFA 阻擋)</label>
       <label><input type="checkbox" id="sr_non_wl" /> 非白名單 IP 登入</label>
+      <label><input type="checkbox" id="sr_exclude_only_normal" checked /> 異常時不排除 (非台灣 / 非白名單 IP / 失敗仍強制告警)</label>
       <label><input type="checkbox" id="sr_save_sent" /> 保留於寄件備份 (Sent Items)</label>
       <label><input type="checkbox" id="sr_enabled" checked /> 啟用此規則</label>
     </div>
@@ -274,7 +301,11 @@
     </div>
     <div class="form-grid">
       <div><label>自訂動作關鍵字 (逗號分隔，選填)</label><input type="text" id="ar_kw" placeholder="Invite external user" /></div>
-      <div><label>排除執行者 / 關鍵字 (逗號分隔，選填)</label><input type="text" id="ar_exclude" placeholder="EntraGDAP, MCAPI Authorization Prod" /></div>
+      <div>
+        <label>排除執行者 / 關鍵字 (逗號分隔，選填)</label>
+        <input type="text" id="ar_exclude" placeholder="EntraGDAP, MCAPI Authorization Prod, AssistAPI" oninput="refreshChipHighlights('ar_excl_chips','ar_exclude')" />
+        <div id="ar_excl_chips" class="chip-row"></div>
+      </div>
       <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="ar_to" /></div>
       <div><label>Email CC (逗號分隔)</label><input type="text" id="ar_cc" /></div>
       <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ar_tg" /></div>
@@ -350,6 +381,41 @@ function toggleScheduleFields(prefix) {
   document.getElementById(`${prefix}_sched_wrap`).style.display = useSched ? "grid" : "none";
 }
 
+function parseCsvList(raw) {
+  return String(raw || "").split(",").map(x => x.trim()).filter(Boolean);
+}
+
+function refreshChipHighlights(containerId, inputId) {
+  const container = document.getElementById(containerId);
+  const input = document.getElementById(inputId);
+  if (!container || !input) return;
+  const activeSet = new Set(parseCsvList(input.value).map(x => x.toLowerCase()));
+  container.querySelectorAll(".chip").forEach(btn => {
+    const val = (btn.getAttribute("data-val") || "").toLowerCase();
+    btn.classList.toggle("active", activeSet.has(val));
+  });
+}
+
+function renderPresetChips(containerId, inputId, presetCsv) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const presets = parseCsvList(presetCsv);
+  container.innerHTML = presets.map(p =>
+    `<span class="chip" data-val="${esc(p)}" onclick="togglePresetChip('${containerId}','${inputId}',this.getAttribute('data-val'))">+ ${esc(p)}</span>`
+  ).join("");
+  refreshChipHighlights(containerId, inputId);
+}
+
+function togglePresetChip(containerId, inputId, val) {
+  const input = document.getElementById(inputId);
+  const items = parseCsvList(input.value);
+  const idx = items.findIndex(x => x.toLowerCase() === val.toLowerCase());
+  if (idx >= 0) items.splice(idx, 1);
+  else items.push(val);
+  input.value = items.join(", ");
+  refreshChipHighlights(containerId, inputId);
+}
+
 function formatUtc8(isoStr) {
   if (!isoStr) return "尚未執行";
   const d = new Date(isoStr);
@@ -411,6 +477,9 @@ function openSettingsModal() {
   document.getElementById("monitor_non_interactive").checked = s.monitor_non_interactive;
   document.getElementById("monitor_service_principal").checked = s.monitor_service_principal;
   document.getElementById("monitor_audits").checked = s.monitor_audits;
+  document.getElementById("preset_monitor_platforms").value = s.preset_monitor_platforms || "";
+  document.getElementById("preset_exclude_platforms").value = s.preset_exclude_platforms || "";
+  document.getElementById("preset_exclude_actors").value = s.preset_exclude_actors || "";
 
   const msg = document.getElementById("settingsMsg");
   msg.className = "msg";
@@ -433,9 +502,10 @@ function renderSigninRules() {
       r.notify_non_whitelist_ip ? "非白名單IP" : ""
     ].filter(Boolean).join(", ");
     const wlInfo = r.ip_whitelist ? `<br>白名單: ${esc(r.ip_whitelist)}` : "";
+    const exclInfo = r.exclude_platforms ? `<br>排除平台: ${esc(r.exclude_platforms)}${r.exclude_only_normal ? ' (僅正常時)' : ''}` : "";
     return `<tr>
       <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
-      <td>${formatAccounts(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${wlInfo}</td>
+      <td>${formatAccounts(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${exclInfo}${wlInfo}</td>
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
       <td>${formatRuleFrequency(r)}${r.save_to_sent ? '<br><span class="badge badge-ok" style="margin-top:4px;">存寄件備份</span>' : ''}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
@@ -482,7 +552,10 @@ async function saveSettings() {
       monitor_interactive: document.getElementById("monitor_interactive").checked,
       monitor_non_interactive: document.getElementById("monitor_non_interactive").checked,
       monitor_service_principal: document.getElementById("monitor_service_principal").checked,
-      monitor_audits: document.getElementById("monitor_audits").checked
+      monitor_audits: document.getElementById("monitor_audits").checked,
+      preset_monitor_platforms: document.getElementById("preset_monitor_platforms").value,
+      preset_exclude_platforms: document.getElementById("preset_exclude_platforms").value,
+      preset_exclude_actors: document.getElementById("preset_exclude_actors").value
     });
     document.getElementById("client_secret").value = "";
     document.getElementById("telegram_bot_token").value = "";
@@ -536,6 +609,8 @@ function openSigninModal(id=null) {
   toggleScheduleFields("sr");
   document.getElementById("sr_accounts").value = r ? r.accounts : "*";
   document.getElementById("sr_platforms").value = r ? r.platforms : "";
+  document.getElementById("sr_exclude_platforms").value = r ? (r.exclude_platforms || "") : "";
+  document.getElementById("sr_exclude_only_normal").checked = r && r.exclude_only_normal != null ? !!r.exclude_only_normal : true;
   document.getElementById("sr_ip_whitelist").value = r ? (r.ip_whitelist || "") : "";
   document.getElementById("sr_int").checked = r ? !!r.include_interactive : true;
   document.getElementById("sr_nonint").checked = r ? !!r.include_non_interactive : false;
@@ -549,6 +624,9 @@ function openSigninModal(id=null) {
   document.getElementById("sr_to").value = r ? r.email_to : "";
   document.getElementById("sr_cc").value = r ? r.email_cc : "";
   document.getElementById("sr_tg").value = r ? r.telegram_chats : "";
+  const s = (STATE && STATE.settings) || {};
+  renderPresetChips("sr_plat_chips", "sr_platforms", s.preset_monitor_platforms || "");
+  renderPresetChips("sr_excl_chips", "sr_exclude_platforms", s.preset_exclude_platforms || "");
   document.getElementById("signinModal").style.display = "flex";
 }
 
@@ -559,6 +637,8 @@ async function saveSigninRule() {
     enabled: document.getElementById("sr_enabled").checked,
     accounts: document.getElementById("sr_accounts").value || "*",
     platforms: document.getElementById("sr_platforms").value,
+    exclude_platforms: document.getElementById("sr_exclude_platforms").value,
+    exclude_only_normal: document.getElementById("sr_exclude_only_normal").checked,
     include_interactive: document.getElementById("sr_int").checked,
     include_non_interactive: document.getElementById("sr_nonint").checked,
     include_service_principal: document.getElementById("sr_sp").checked,
@@ -601,6 +681,8 @@ function openAuditModal(id=null) {
   document.getElementById("ar_enabled").checked = r ? !!r.enabled : true;
   const cats = r ? (r.categories || []) : ["mfa","role","key_secret","app","conditional_access"];
   document.querySelectorAll(".ar-cat").forEach(cb => { cb.checked = cats.includes(cb.value); });
+  const s = (STATE && STATE.settings) || {};
+  renderPresetChips("ar_excl_chips", "ar_exclude", s.preset_exclude_actors || "");
   document.getElementById("auditModal").style.display = "flex";
 }
 
