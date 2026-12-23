@@ -86,6 +86,7 @@ class Database:
                     enabled INTEGER NOT NULL DEFAULT 1,
                     categories TEXT NOT NULL DEFAULT '[]',
                     custom_keywords TEXT NOT NULL DEFAULT '',
+                    exclude_keywords TEXT NOT NULL DEFAULT '',
                     digest_interval_minutes INTEGER NOT NULL DEFAULT 0,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
@@ -134,6 +135,14 @@ class Database:
             if "notify_non_whitelist_ip" not in cols:
                 conn.execute(
                     "ALTER TABLE signin_rules ADD COLUMN notify_non_whitelist_ip INTEGER NOT NULL DEFAULT 0"
+                )
+            audit_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(audit_rules)").fetchall()
+            }
+            if "exclude_keywords" not in audit_cols:
+                conn.execute(
+                    "ALTER TABLE audit_rules ADD COLUMN exclude_keywords TEXT NOT NULL DEFAULT ''"
                 )
 
     def get_settings_public(self) -> Dict[str, Any]:
@@ -320,6 +329,7 @@ class Database:
             int(bool(payload.get("enabled", True))),
             cats,
             payload.get("custom_keywords", "").strip(),
+            payload.get("exclude_keywords", "").strip(),
             max(0, int(payload.get("digest_interval_minutes", 0))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
@@ -330,9 +340,9 @@ class Database:
                 cur = conn.execute(
                     """
                     INSERT INTO audit_rules (
-                        name, enabled, categories, custom_keywords,
+                        name, enabled, categories, custom_keywords, exclude_keywords,
                         digest_interval_minutes, email_to, email_cc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -340,7 +350,7 @@ class Database:
             conn.execute(
                 """
                 UPDATE audit_rules SET
-                    name = ?, enabled = ?, categories = ?, custom_keywords = ?,
+                    name = ?, enabled = ?, categories = ?, custom_keywords = ?, exclude_keywords = ?,
                     digest_interval_minutes = ?, email_to = ?, email_cc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,

@@ -491,3 +491,49 @@ def test_signin_email_formatting_utc8_mfa_and_chinese_type():
     sp_html = _format_signin_email("SP", [{"summary": sp_summary}])
     assert "是否為您本人操作" not in sp_html
     assert "CSP 應用程式認證通知" in sp_html
+
+
+def test_audit_exclude_keywords():
+    rule = {
+        "enabled": 1,
+        "categories": ["role"],
+        "custom_keywords": "",
+        "exclude_keywords": "EntraGDAP, MCAPI Authorization Prod",
+    }
+    ev_gdap = {
+        "id": "gdap-1",
+        "activityDateTime": "2026-12-23T02:05:37Z",
+        "activityDisplayName": "Remove member from role",
+        "category": "RoleManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"app": {"displayName": "EntraGDAP"}},
+        "targetResources": [{"displayName": "Microsoft 365 Support Engineer"}],
+    }
+    assert match_audit_rule(ev_gdap, rule) is None
+
+    ev_mcapi = {
+        "id": "mcapi-1",
+        "activityDateTime": "2026-12-23T02:04:20Z",
+        "activityDisplayName": "Create role assignment",
+        "category": "RoleManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"app": {"displayName": "MCAPI Authorization Prod"}},
+        "targetResources": [{"displayName": "Commerce Assist"}],
+    }
+    assert match_audit_rule(ev_mcapi, rule) is None
+
+    ev_real = {
+        "id": "real-1",
+        "activityDateTime": "2026-12-23T02:10:00Z",
+        "activityDisplayName": "Add member to role",
+        "category": "RoleManagement",
+        "loggedByService": "Core Directory",
+        "result": "success",
+        "initiatedBy": {"user": {"userPrincipalName": "admin@example.com"}},
+        "targetResources": [{"userPrincipalName": "user@example.com"}],
+    }
+    res_real = match_audit_rule(ev_real, rule)
+    assert res_real is not None
+    assert "角色指派 / 群組提權" in res_real["reasons"]

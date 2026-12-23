@@ -255,6 +255,7 @@
     </div>
     <div class="form-grid">
       <div><label>自訂動作關鍵字 (逗號分隔，選填)</label><input type="text" id="ar_kw" placeholder="Invite external user" /></div>
+      <div><label>排除執行者 / 關鍵字 (逗號分隔，選填)</label><input type="text" id="ar_exclude" placeholder="EntraGDAP, MCAPI Authorization Prod" /></div>
       <div><label>Email 收件者 (逗號分隔)</label><input type="text" id="ar_to" /></div>
       <div><label>Email CC (逗號分隔)</label><input type="text" id="ar_cc" /></div>
       <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ar_tg" /></div>
@@ -302,6 +303,12 @@ async function api(path, method="GET", body=null) {
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function formatAccounts(raw) {
+  const items = String(raw || "*").split(",").map(x => x.trim()).filter(Boolean);
+  if (items.length <= 1) return `帳號: ${esc(items[0] || "*")}`;
+  return `帳號:<br>${items.map(x => esc(x)).join("<br>")}`;
 }
 
 function formatUtc8(isoStr) {
@@ -389,7 +396,7 @@ function renderSigninRules() {
     const wlInfo = r.ip_whitelist ? `<br>白名單: ${esc(r.ip_whitelist)}` : "";
     return `<tr>
       <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
-      <td>帳號: ${esc(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${wlInfo}</td>
+      <td>${formatAccounts(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${wlInfo}</td>
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
       <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
@@ -407,7 +414,7 @@ function renderAuditRules() {
   const tb = document.getElementById("auditTbody");
   tb.innerHTML = STATE.audit_rules.map(r => `<tr>
     <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
-    <td>類別: ${esc((r.categories||[]).join(', '))}<br>關鍵字: ${esc(r.custom_keywords || '-')}</td>
+    <td>類別: ${esc((r.categories||[]).join(', '))}<br>關鍵字: ${esc(r.custom_keywords || '-')}<br>排除: ${esc(r.exclude_keywords || '-')}</td>
     <td>${r.digest_interval_minutes === 0 ? '即時' : r.digest_interval_minutes + ' 分鐘'}</td>
     <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
     <td style="white-space:nowrap;">
@@ -534,6 +541,7 @@ function openAuditModal(id=null) {
   document.getElementById("ar_name").value = r ? r.name : "";
   document.getElementById("ar_digest").value = r ? r.digest_interval_minutes : 0;
   document.getElementById("ar_kw").value = r ? r.custom_keywords : "";
+  document.getElementById("ar_exclude").value = r ? (r.exclude_keywords || "") : "";
   document.getElementById("ar_to").value = r ? r.email_to : "";
   document.getElementById("ar_cc").value = r ? r.email_cc : "";
   document.getElementById("ar_tg").value = r ? r.telegram_chats : "";
@@ -551,6 +559,7 @@ async function saveAuditRule() {
     enabled: document.getElementById("ar_enabled").checked,
     categories: cats,
     custom_keywords: document.getElementById("ar_kw").value,
+    exclude_keywords: document.getElementById("ar_exclude").value,
     digest_interval_minutes: Number(document.getElementById("ar_digest").value || 0),
     email_to: document.getElementById("ar_to").value,
     email_cc: document.getElementById("ar_cc").value,

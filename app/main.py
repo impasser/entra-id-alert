@@ -77,6 +77,7 @@ class AuditRulePayload(BaseModel):
     enabled: bool = True
     categories: List[str] = []
     custom_keywords: str = ""
+    exclude_keywords: str = ""
     digest_interval_minutes: int = 0
     email_to: str = ""
     email_cc: str = ""

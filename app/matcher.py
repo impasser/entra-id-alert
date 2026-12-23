@@ -395,6 +395,12 @@ def match_audit_rule(
 
     target_str = ", ".join(x for x in target_names if x) or "-"
 
+    exclude_kws = _split_csv(rule.get("exclude_keywords", ""))
+    if exclude_kws:
+        exclude_haystack = f"{actor} {activity} {target_str} {category} {service}".lower()
+        if any(ek in exclude_haystack for ek in exclude_kws):
+            return None
+
     return {
         "kind": "audit",
         "time": event.get("activityDateTime", ""),
