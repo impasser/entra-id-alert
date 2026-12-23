@@ -353,12 +353,12 @@
       <div>
         <label style="display:flex;align-items:center;justify-content:space-between;">
           <span>彙整通知頻率</span>
-          <label style="margin:0;display:flex;align-items:center;gap:4px;color:var(--text);cursor:pointer;"><input type="checkbox" id="ga_sched_toggle" onchange="toggleFreqMode('ga')" /> 上下班分開設定</label>
+          <label style="margin:0;display:flex;align-items:center;gap:4px;color:var(--text);cursor:pointer;"><input type="checkbox" id="ga_sched_toggle" onchange="toggleScheduleFields('ga')" /> 上下班分開設定</label>
         </label>
-        <div id="ga_fixed_box"><input type="number" id="ga_digest" min="0" value="10" placeholder="分鐘 (0=即時)" /></div>
-        <div id="ga_sched_box" style="display:none;gap:6px;align-items:center;">
-          <span class="hint" style="margin:0;">上班:</span><input type="number" id="ga_work_min" min="0" value="30" style="width:64px;" />
-          <span class="hint" style="margin:0;">下班:</span><input type="number" id="ga_off_min" min="0" value="3" style="width:64px;" />
+        <div id="ga_fixed_wrap"><input type="number" id="ga_digest" min="0" value="10" placeholder="分鐘 (0=即時)" /></div>
+        <div id="ga_sched_wrap" style="display:none;grid-template-columns:1fr 1fr;gap:6px;">
+          <div><span class="hint">上班 (分)</span><input type="number" id="ga_work_min" min="0" value="30" /></div>
+          <div><span class="hint">下班/假日 (分)</span><input type="number" id="ga_off_min" min="0" value="3" /></div>
         </div>
       </div>
       <div style="grid-column:1 / -1;"><label>監控應用程式 AppId (逗號分隔，* 代表全部)</label><input type="text" id="ga_app_ids" value="*" placeholder="6215127f-..., d80c76ac-..." /></div>
@@ -382,8 +382,8 @@
       <div>
         <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_susp_ua" checked /> 異常工具 / User-Agent 特徵</label>
         <div class="hint" style="margin-left:20px;">偵測呼叫端是否使用以下勾選的腳本/工具關鍵字（例如自己的程式是 Python，可只勾 PowerShell / curl，避免誤報自己）：</div>
-        <div id="ga_ua_chips" style="margin:6px 0 6px 20px;display:flex;flex-wrap:wrap;gap:6px;"></div>
-        <input type="text" id="ga_ua_kws" value="powershell, curl, go-http" style="margin-left:20px;width:calc(100% - 20px);" placeholder="逗號分隔，例如：powershell, curl, go-http" oninput="syncChipsFromInput('ga_ua_kws','ga_ua_chips')" />
+        <div id="ga_ua_chips" class="chip-row" style="margin:6px 0 6px 20px;"></div>
+        <input type="text" id="ga_ua_kws" value="powershell, curl, go-http" style="margin-left:20px;width:calc(100% - 20px);" placeholder="逗號分隔，例如：powershell, curl, go-http" oninput="refreshChipHighlights('ga_ua_chips','ga_ua_kws')" />
       </div>
       <div>
         <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;"><input type="checkbox" id="ga_auth_err" /> 大量未授權 / 權限試探 (HTTP 401 / 403)</label>
@@ -638,7 +638,7 @@ function renderGraphActivityRules() {
       <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
       <td>AppId: ${esc(r.app_ids)}<br>白名單: ${esc(r.ip_whitelist || '未設定')}</td>
       <td>${esc(checks)}</td>
-      <td>${formatFreqText(r)}</td>
+      <td>${formatRuleFrequency(r)}${r.save_to_sent ? '<br><span class="badge badge-ok" style="margin-top:4px;">存寄件備份</span>' : ''}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
       <td style="white-space:nowrap;">
         <div class="row-actions">
@@ -850,13 +850,13 @@ function openGraphActivityModal(id=null) {
   document.getElementById("ga_sched_toggle").checked = r ? !!r.use_schedule_frequency : false;
   document.getElementById("ga_work_min").value = r ? (r.work_interval_minutes ?? 30) : 30;
   document.getElementById("ga_off_min").value = r ? (r.off_interval_minutes ?? 3) : 3;
-  toggleFreqMode("ga");
+  toggleScheduleFields("ga");
   document.getElementById("ga_save_sent").checked = r ? !!r.save_to_sent : false;
   document.getElementById("ga_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("ga_to").value = r ? r.email_to : "";
   document.getElementById("ga_cc").value = r ? r.email_cc : "";
   document.getElementById("ga_tg").value = r ? r.telegram_chats : "";
-  renderTagChips("ga_ua_chips", "powershell, curl, python, go-http, axios", "ga_ua_kws");
+  renderPresetChips("ga_ua_chips", "ga_ua_kws", "powershell, curl, python, go-http, axios");
   document.getElementById("graphActivityModal").style.display = "flex";
 }
 
