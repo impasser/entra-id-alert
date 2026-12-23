@@ -205,6 +205,7 @@ class GraphClient:
         subject: str,
         html_body: str,
         inline_attachments: Optional[List[Dict[str, str]]] = None,
+        save_to_sent_items: bool = False,
     ) -> None:
         if not sender_mailbox or not to_emails:
             return
@@ -236,7 +237,7 @@ class GraphClient:
             resp = await client.post(
                 url,
                 headers={"Authorization": f"Bearer {token}"},
-                json={"message": message, "saveToSentItems": False},
+                json={"message": message, "saveToSentItems": bool(save_to_sent_items)},
             )
             if resp.status_code not in (200, 202):
                 raise RuntimeError(

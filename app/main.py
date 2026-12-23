@@ -70,6 +70,7 @@ class SigninRulePayload(BaseModel):
     use_schedule_frequency: bool = False
     work_interval_minutes: int = 30
     off_interval_minutes: int = 3
+    save_to_sent: bool = False
     email_to: str = ""
     email_cc: str = ""
     telegram_chats: str = ""
@@ -85,6 +86,7 @@ class AuditRulePayload(BaseModel):
     use_schedule_frequency: bool = False
     work_interval_minutes: int = 30
     off_interval_minutes: int = 3
+    save_to_sent: bool = False
     email_to: str = ""
     email_cc: str = ""
     telegram_chats: str = ""

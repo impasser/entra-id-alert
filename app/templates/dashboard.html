@@ -231,6 +231,7 @@
       <label><input type="checkbox" id="sr_fail" /> 登入失敗</label>
       <label><input type="checkbox" id="sr_nontw" /> 非台灣 IP 登入 (含條件式存取 / MFA 阻擋)</label>
       <label><input type="checkbox" id="sr_non_wl" /> 非白名單 IP 登入</label>
+      <label><input type="checkbox" id="sr_save_sent" /> 保留於寄件備份 (Sent Items)</label>
       <label><input type="checkbox" id="sr_enabled" checked /> 啟用此規則</label>
     </div>
     <div class="form-grid">
@@ -278,7 +279,10 @@
       <div><label>Email CC (逗號分隔)</label><input type="text" id="ar_cc" /></div>
       <div><label>Telegram Chat IDs (逗號分隔)</label><input type="text" id="ar_tg" /></div>
     </div>
-    <div class="checks"><label><input type="checkbox" id="ar_enabled" checked /> 啟用此規則</label></div>
+    <div class="checks">
+      <label><input type="checkbox" id="ar_save_sent" /> 保留於寄件備份 (Sent Items)</label>
+      <label><input type="checkbox" id="ar_enabled" checked /> 啟用此規則</label>
+    </div>
     <div class="flex-end">
       <button class="btn btn-sec" onclick="closeModal('auditModal')">取消</button>
       <button class="btn" onclick="saveAuditRule()">儲存規則</button>
@@ -433,7 +437,7 @@ function renderSigninRules() {
       <td><b>${esc(r.name)}</b><br><span class="badge ${r.enabled?'badge-ok':'badge-warn'}">${r.enabled?'啟用':'停用'}</span></td>
       <td>${formatAccounts(r.accounts)}<br>平台: ${esc(r.platforms || '全部')}${wlInfo}</td>
       <td>類型: ${esc(types)}<br>情景: ${esc(scen)}</td>
-      <td>${formatRuleFrequency(r)}</td>
+      <td>${formatRuleFrequency(r)}${r.save_to_sent ? '<br><span class="badge badge-ok" style="margin-top:4px;">存寄件備份</span>' : ''}</td>
       <td>To: ${esc(r.email_to || '-')}<br>CC: ${esc(r.email_cc || '-')}<br>TG: ${esc(r.telegram_chats || '-')}</td>
       <td style="white-space:nowrap;">
         <div class="row-actions">
@@ -540,6 +544,7 @@ function openSigninModal(id=null) {
   document.getElementById("sr_fail").checked = r ? !!r.notify_failure : false;
   document.getElementById("sr_nontw").checked = r ? !!r.notify_non_tw : false;
   document.getElementById("sr_non_wl").checked = r ? !!r.notify_non_whitelist_ip : false;
+  document.getElementById("sr_save_sent").checked = r ? !!r.save_to_sent : false;
   document.getElementById("sr_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("sr_to").value = r ? r.email_to : "";
   document.getElementById("sr_cc").value = r ? r.email_cc : "";
@@ -566,6 +571,7 @@ async function saveSigninRule() {
     use_schedule_frequency: document.getElementById("sr_sched_toggle").checked,
     work_interval_minutes: Number(document.getElementById("sr_work_min").value || 0),
     off_interval_minutes: Number(document.getElementById("sr_off_min").value || 0),
+    save_to_sent: document.getElementById("sr_save_sent").checked,
     email_to: document.getElementById("sr_to").value,
     email_cc: document.getElementById("sr_cc").value,
     telegram_chats: document.getElementById("sr_tg").value
@@ -591,6 +597,7 @@ function openAuditModal(id=null) {
   document.getElementById("ar_to").value = r ? r.email_to : "";
   document.getElementById("ar_cc").value = r ? r.email_cc : "";
   document.getElementById("ar_tg").value = r ? r.telegram_chats : "";
+  document.getElementById("ar_save_sent").checked = r ? !!r.save_to_sent : false;
   document.getElementById("ar_enabled").checked = r ? !!r.enabled : true;
   const cats = r ? (r.categories || []) : ["mfa","role","key_secret","app","conditional_access"];
   document.querySelectorAll(".ar-cat").forEach(cb => { cb.checked = cats.includes(cb.value); });
@@ -610,6 +617,7 @@ async function saveAuditRule() {
     use_schedule_frequency: document.getElementById("ar_sched_toggle").checked,
     work_interval_minutes: Number(document.getElementById("ar_work_min").value || 0),
     off_interval_minutes: Number(document.getElementById("ar_off_min").value || 0),
+    save_to_sent: document.getElementById("ar_save_sent").checked,
     email_to: document.getElementById("ar_to").value,
     email_cc: document.getElementById("ar_cc").value,
     telegram_chats: document.getElementById("ar_tg").value

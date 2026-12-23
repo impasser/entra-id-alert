@@ -453,6 +453,7 @@ class AlertWorker:
                             subject,
                             email_html,
                             inline_attachments=[logo_att] if logo_att else None,
+                            save_to_sent_items=bool(rule.get("save_to_sent", False)),
                         )
                     if tg_list and cfg["telegram_bot_token"]:
                         tg_errs = await send_telegram_messages(
