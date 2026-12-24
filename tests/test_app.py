@@ -839,3 +839,43 @@ def test_hidden_bcc_not_saved_to_sent_items():
         "cc": [],
         "save_to_sent_items": False,
     }
+
+
+def test_notification_history_and_save_toggle():
+    with _make_test_client() as client:
+        assert client.get("/secret-console/api/history").status_code == 401
+        client.post(
+            "/secret-console/login",
+            json={"username": "secadmin", "password": "SuperSecretPassword123!"},
+        )
+        # Default save_history should be true when creating a rule
+        res = client.post(
+            "/secret-console/api/signin-rules",
+            json={
+                "name": "Rule With History",
+                "accounts": "*",
+                "email_to": "a@example.com",
+            },
+        )
+        assert res.status_code == 200
+        state = client.get("/secret-console/api/state").json()
+        assert state["history_retention_days"] == 30
+        assert state["signin_rules"][0]["save_history"] == 1
+
+        # Can disable save_history per rule
+        rid = state["signin_rules"][0]["id"]
+        client.put(
+            f"/secret-console/api/signin-rules/{rid}",
+            json={
+                "name": "Rule Without History",
+                "accounts": "*",
+                "email_to": "a@example.com",
+                "save_history": False,
+            },
+        )
+        state2 = client.get("/secret-console/api/state").json()
+        assert state2["signin_rules"][0]["save_history"] == 0
+
+        hist = client.get("/secret-console/api/history").json()
+        assert hist["total"] == 0
+        assert hist["items"] == []

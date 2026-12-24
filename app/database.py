@@ -85,6 +85,7 @@ class Database:
                     work_interval_minutes INTEGER NOT NULL DEFAULT 30,
                     off_interval_minutes INTEGER NOT NULL DEFAULT 3,
                     save_to_sent INTEGER NOT NULL DEFAULT 0,
+                    save_history INTEGER NOT NULL DEFAULT 1,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
                     email_bcc TEXT NOT NULL DEFAULT '',
@@ -104,6 +105,7 @@ class Database:
                     work_interval_minutes INTEGER NOT NULL DEFAULT 30,
                     off_interval_minutes INTEGER NOT NULL DEFAULT 3,
                     save_to_sent INTEGER NOT NULL DEFAULT 0,
+                    save_history INTEGER NOT NULL DEFAULT 1,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
                     email_bcc TEXT NOT NULL DEFAULT '',
@@ -128,6 +130,7 @@ class Database:
                     work_interval_minutes INTEGER NOT NULL DEFAULT 30,
                     off_interval_minutes INTEGER NOT NULL DEFAULT 3,
                     save_to_sent INTEGER NOT NULL DEFAULT 0,
+                    save_history INTEGER NOT NULL DEFAULT 1,
                     email_to TEXT NOT NULL DEFAULT '',
                     email_cc TEXT NOT NULL DEFAULT '',
                     email_bcc TEXT NOT NULL DEFAULT '',
@@ -170,6 +173,22 @@ class Database:
                     default_domain TEXT NOT NULL DEFAULT '',
                     updated_at_epoch INTEGER NOT NULL DEFAULT 0
                 );
+
+                CREATE TABLE IF NOT EXISTS notification_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sent_at_epoch INTEGER NOT NULL,
+                    rule_type TEXT NOT NULL,
+                    rule_id INTEGER NOT NULL,
+                    rule_name TEXT NOT NULL,
+                    channels TEXT NOT NULL DEFAULT '',
+                    email_to TEXT NOT NULL DEFAULT '',
+                    email_cc TEXT NOT NULL DEFAULT '',
+                    email_bcc TEXT NOT NULL DEFAULT '',
+                    telegram_chats TEXT NOT NULL DEFAULT '',
+                    event_count INTEGER NOT NULL DEFAULT 0,
+                    rows_json TEXT NOT NULL DEFAULT '[]'
+                );
+                CREATE INDEX IF NOT EXISTS idx_history_sent_at ON notification_history(sent_at_epoch DESC);
                 """
             )
             cols = {
@@ -189,6 +208,7 @@ class Database:
                 ("work_interval_minutes", "INTEGER NOT NULL DEFAULT 30"),
                 ("off_interval_minutes", "INTEGER NOT NULL DEFAULT 3"),
                 ("save_to_sent", "INTEGER NOT NULL DEFAULT 0"),
+                ("save_history", "INTEGER NOT NULL DEFAULT 1"),
                 ("exclude_platforms", "TEXT NOT NULL DEFAULT ''"),
                 ("exclude_only_normal", "INTEGER NOT NULL DEFAULT 1"),
                 ("email_bcc", "TEXT NOT NULL DEFAULT ''"),
@@ -234,12 +254,21 @@ class Database:
                 ("work_interval_minutes", "INTEGER NOT NULL DEFAULT 30"),
                 ("off_interval_minutes", "INTEGER NOT NULL DEFAULT 3"),
                 ("save_to_sent", "INTEGER NOT NULL DEFAULT 0"),
+                ("save_history", "INTEGER NOT NULL DEFAULT 1"),
                 ("email_bcc", "TEXT NOT NULL DEFAULT ''"),
             ):
                 if col_name not in audit_cols:
                     conn.execute(
                         f"ALTER TABLE audit_rules ADD COLUMN {col_name} {col_def}"
                     )
+            ga_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(graph_activity_rules)").fetchall()
+            }
+            if "save_history" not in ga_cols:
+                conn.execute(
+                    "ALTER TABLE graph_activity_rules ADD COLUMN save_history INTEGER NOT NULL DEFAULT 1"
+                )
 
     def get_settings_public(self) -> Dict[str, Any]:
         with self._conn() as conn:
@@ -382,6 +411,7 @@ class Database:
             max(0, int(payload.get("work_interval_minutes", 30))),
             max(0, int(payload.get("off_interval_minutes", 3))),
             int(bool(payload.get("save_to_sent", False))),
+            int(bool(payload.get("save_history", True))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
             payload.get("email_bcc", "").strip(),
@@ -397,8 +427,8 @@ class Database:
                         notify_success, notify_failure, notify_non_tw,
                         ip_whitelist, notify_non_whitelist_ip,
                         digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
-                        save_to_sent, email_to, email_cc, email_bcc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        save_to_sent, save_history, email_to, email_cc, email_bcc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -411,7 +441,7 @@ class Database:
                     notify_success = ?, notify_failure = ?, notify_non_tw = ?,
                     ip_whitelist = ?, notify_non_whitelist_ip = ?,
                     digest_interval_minutes = ?, use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
-                    save_to_sent = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
+                    save_to_sent = ?, save_history = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
@@ -455,6 +485,7 @@ class Database:
             max(0, int(payload.get("work_interval_minutes", 30))),
             max(0, int(payload.get("off_interval_minutes", 3))),
             int(bool(payload.get("save_to_sent", False))),
+            int(bool(payload.get("save_history", True))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
             payload.get("email_bcc", "").strip(),
@@ -467,8 +498,8 @@ class Database:
                     INSERT INTO audit_rules (
                         name, enabled, categories, custom_keywords, exclude_keywords,
                         digest_interval_minutes, use_schedule_frequency, work_interval_minutes, off_interval_minutes,
-                        save_to_sent, email_to, email_cc, email_bcc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        save_to_sent, save_history, email_to, email_cc, email_bcc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -478,7 +509,7 @@ class Database:
                 UPDATE audit_rules SET
                     name = ?, enabled = ?, categories = ?, custom_keywords = ?, exclude_keywords = ?,
                     digest_interval_minutes = ?, use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
-                    save_to_sent = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
+                    save_to_sent = ?, save_history = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
@@ -520,6 +551,7 @@ class Database:
             max(0, int(payload.get("work_interval_minutes", 30))),
             max(0, int(payload.get("off_interval_minutes", 3))),
             int(bool(payload.get("save_to_sent", False))),
+            int(bool(payload.get("save_history", True))),
             payload.get("email_to", "").strip(),
             payload.get("email_cc", "").strip(),
             payload.get("email_bcc", "").strip(),
@@ -535,8 +567,8 @@ class Database:
                         detect_high_risk_ops, detect_suspicious_ua, suspicious_ua_keywords,
                         detect_auth_errors, digest_interval_minutes,
                         use_schedule_frequency, work_interval_minutes, off_interval_minutes,
-                        save_to_sent, email_to, email_cc, email_bcc, telegram_chats
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        save_to_sent, save_history, email_to, email_cc, email_bcc, telegram_chats
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     fields,
                 )
@@ -549,7 +581,7 @@ class Database:
                     detect_high_risk_ops = ?, detect_suspicious_ua = ?, suspicious_ua_keywords = ?,
                     detect_auth_errors = ?, digest_interval_minutes = ?,
                     use_schedule_frequency = ?, work_interval_minutes = ?, off_interval_minutes = ?,
-                    save_to_sent = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
+                    save_to_sent = ?, save_history = ?, email_to = ?, email_cc = ?, email_bcc = ?, telegram_chats = ?
                 WHERE id = ?
                 """,
                 (*fields, rule_id),
@@ -657,6 +689,82 @@ class Database:
             conn.execute(
                 "DELETE FROM pending_notifications WHERE sent = 1 AND queued_at_epoch < ?",
                 (int(time.time()) - 3600,),
+            )
+
+    def record_notification_history(
+        self,
+        rule_type: str,
+        rule_id: int,
+        rule_name: str,
+        channels: str,
+        email_to: str,
+        email_cc: str,
+        email_bcc: str,
+        telegram_chats: str,
+        summaries: List[Dict[str, Any]],
+    ) -> int:
+        with self._conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO notification_history (
+                    sent_at_epoch, rule_type, rule_id, rule_name, channels,
+                    email_to, email_cc, email_bcc, telegram_chats,
+                    event_count, rows_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(time.time()),
+                    rule_type,
+                    rule_id,
+                    rule_name,
+                    channels,
+                    email_to,
+                    email_cc,
+                    email_bcc,
+                    telegram_chats,
+                    len(summaries),
+                    json.dumps(summaries, ensure_ascii=False),
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_notification_history(
+        self, limit: int = 50, offset: int = 0, rule_type: str = ""
+    ) -> Dict[str, Any]:
+        limit = max(1, min(200, int(limit)))
+        offset = max(0, int(offset))
+        where = "WHERE rule_type = ?" if rule_type else ""
+        params_count = (rule_type,) if rule_type else ()
+        params_rows = (rule_type, limit, offset) if rule_type else (limit, offset)
+        with self._conn() as conn:
+            total = conn.execute(
+                f"SELECT COUNT(*) AS c FROM notification_history {where}",
+                params_count,
+            ).fetchone()["c"]
+            rows = conn.execute(
+                f"""
+                SELECT * FROM notification_history
+                {where}
+                ORDER BY sent_at_epoch DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                params_rows,
+            ).fetchall()
+        items = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["rows"] = json.loads(d.pop("rows_json", "[]") or "[]")
+            except Exception:
+                d["rows"] = []
+            items.append(d)
+        return {"total": total, "items": items}
+
+    def purge_old_history(self, retention_days: int) -> None:
+        cutoff = int(time.time()) - max(1, int(retention_days)) * 86400
+        with self._conn() as conn:
+            conn.execute(
+                "DELETE FROM notification_history WHERE sent_at_epoch < ?", (cutoff,)
             )
 
     def update_poller_state(self, status: str, error: str = "") -> None:

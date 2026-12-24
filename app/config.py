@@ -21,6 +21,7 @@ class Settings:
     lookback_minutes: int
     retention_hours: int
     port: int
+    history_retention_days: int = 30
 
 
 def load_settings() -> Settings:
@@ -39,4 +40,5 @@ def load_settings() -> Settings:
         lookback_minutes=max(5, int(os.getenv("LOOKBACK_MINUTES", "15"))),
         retention_hours=max(1, int(os.getenv("RETENTION_HOURS", "24"))),
         port=int(os.getenv("PORT", "8000")),
+        history_retention_days=max(1, int(os.getenv("HISTORY_RETENTION_DAYS", "30"))),
     )

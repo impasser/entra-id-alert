@@ -553,6 +553,7 @@ class AlertWorker:
                                     )
 
             self.db.purge_old_records(self.settings.retention_hours)
+            self.db.purge_old_history(self.settings.history_retention_days)
             self.db.update_poller_state("Healthy", "")
         except Exception as exc:
             logger.exception("Poll failed")
@@ -637,12 +638,30 @@ class AlertWorker:
                                 inline_attachments=[logo_att] if logo_att else None,
                                 save_to_sent_items=False,
                             )
+                    sent_channels: List[str] = []
+                    if can_mail and (to_list or bcc_list):
+                        sent_channels.append("Email")
                     if tg_list and cfg["telegram_bot_token"]:
                         tg_errs = await send_telegram_messages(
                             cfg["telegram_bot_token"], tg_list, tg_text
                         )
                         if tg_errs:
                             logger.warning("Telegram send errors: %s", tg_errs)
+                        else:
+                            sent_channels.append("Telegram")
+
+                    if sent_channels and rule.get("save_history", 1):
+                        self.db.record_notification_history(
+                            rule_type=rule_type,
+                            rule_id=rule["id"],
+                            rule_name=rule_name,
+                            channels=", ".join(sent_channels),
+                            email_to=rule.get("email_to", ""),
+                            email_cc=rule.get("email_cc", ""),
+                            email_bcc=rule.get("email_bcc", ""),
+                            telegram_chats=rule.get("telegram_chats", ""),
+                            summaries=[p["summary"] for p in pending],
+                        )
 
                     self.db.mark_notifications_sent(
                         [p["id"] for p in pending], rule_type, rule["id"]

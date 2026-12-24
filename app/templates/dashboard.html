@@ -78,6 +78,16 @@
     }
     .chip:hover { border-color: var(--primary); color: var(--text); }
     .chip.active { background: rgba(59,130,246,.22); border-color: var(--primary); color: #93c5fd; font-weight: 600; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab-btn {
+      padding: 8px 16px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--card2); }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+    .hist-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; background: #0f172a; }
+    .hist-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+    .hist-rcpt { font-size: 12px; color: var(--muted); margin-bottom: 10px; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -94,6 +104,12 @@
     </div>
   </header>
 
+  <div class="tabs">
+    <button class="tab-btn active" id="tabBtnRules" onclick="switchTab('rules')">監控與規則管理</button>
+    <button class="tab-btn" id="tabBtnHistory" onclick="switchTab('history')">發送歷史記錄</button>
+  </div>
+
+  <div id="view-rules">
   <div class="grid">
     <div class="stat"><div class="label">輪詢狀態</div><div class="val" id="stStatus">-</div></div>
     <div class="stat"><div class="label">上次輪詢 (UTC+8)</div><div class="val" id="stLastPoll" style="font-size:14px;">-</div></div>
@@ -150,6 +166,26 @@
       </thead>
       <tbody id="gaTbody"></tbody>
     </table>
+  </div>
+  </div><!-- end view-rules -->
+
+  <div id="view-history" style="display:none;">
+    <div class="card">
+      <h2>
+        <span>發送歷史記錄（純表格明細）</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="histFilterType" onchange="loadHistory()" style="padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:13px;">
+            <option value="">全部類型</option>
+            <option value="signin">登入通知</option>
+            <option value="audit">敏感操作</option>
+            <option value="graph_activity">Graph API 活動</option>
+          </select>
+          <button class="btn btn-sec btn-sm" onclick="loadHistory()">重新整理</button>
+        </div>
+      </h2>
+      <div class="hint" id="histRetentionHint" style="margin-bottom:14px;">顯示已實際發送的通知記錄（僅保留純表格明細）。</div>
+      <div id="histList"></div>
+    </div>
   </div>
 </div>
 
@@ -281,6 +317,7 @@
       <label><input type="checkbox" id="sr_non_wl" /> 非白名單 IP 登入</label>
       <label><input type="checkbox" id="sr_exclude_only_normal" checked /> 異常時不排除 (非台灣 / 非白名單 IP / 失敗仍強制告警)</label>
       <label><input type="checkbox" id="sr_save_sent" /> 保留於寄件備份 (Sent Items)</label>
+      <label><input type="checkbox" id="sr_save_history" checked /> 保存發送記錄</label>
       <label><input type="checkbox" id="sr_enabled" checked /> 啟用此規則</label>
     </div>
     <div class="form-grid">
@@ -336,6 +373,7 @@
     </div>
     <div class="checks">
       <label><input type="checkbox" id="ar_save_sent" /> 保留於寄件備份 (Sent Items)</label>
+      <label><input type="checkbox" id="ar_save_history" checked /> 保存發送記錄</label>
       <label><input type="checkbox" id="ar_enabled" checked /> 啟用此規則</label>
     </div>
     <div class="flex-end">
@@ -401,6 +439,7 @@
     </div>
     <div class="checks" style="margin-top:10px;">
       <label><input type="checkbox" id="ga_save_sent" /> 保留於寄件備份</label>
+      <label><input type="checkbox" id="ga_save_history" checked /> 保存發送記錄</label>
       <label><input type="checkbox" id="ga_enabled" checked /> 啟用此規則</label>
     </div>
     <div class="flex-end">
@@ -746,6 +785,7 @@ function openSigninModal(id=null) {
   document.getElementById("sr_nontw").checked = r ? !!r.notify_non_tw : false;
   document.getElementById("sr_non_wl").checked = r ? !!r.notify_non_whitelist_ip : false;
   document.getElementById("sr_save_sent").checked = r ? !!r.save_to_sent : false;
+  document.getElementById("sr_save_history").checked = r && r.save_history != null ? !!r.save_history : true;
   document.getElementById("sr_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("sr_to").value = r ? r.email_to : "";
   document.getElementById("sr_cc").value = r ? r.email_cc : "";
@@ -779,6 +819,7 @@ async function saveSigninRule() {
     work_interval_minutes: Number(document.getElementById("sr_work_min").value || 0),
     off_interval_minutes: Number(document.getElementById("sr_off_min").value || 0),
     save_to_sent: document.getElementById("sr_save_sent").checked,
+    save_history: document.getElementById("sr_save_history").checked,
     email_to: document.getElementById("sr_to").value,
     email_cc: document.getElementById("sr_cc").value,
     email_bcc: document.getElementById("sr_bcc").value,
@@ -807,6 +848,7 @@ function openAuditModal(id=null) {
   document.getElementById("ar_bcc").value = r ? (r.email_bcc || "") : "";
   document.getElementById("ar_tg").value = r ? r.telegram_chats : "";
   document.getElementById("ar_save_sent").checked = r ? !!r.save_to_sent : false;
+  document.getElementById("ar_save_history").checked = r && r.save_history != null ? !!r.save_history : true;
   document.getElementById("ar_enabled").checked = r ? !!r.enabled : true;
   const cats = r ? (r.categories || []) : ["mfa","role","key_secret","app","conditional_access"];
   document.querySelectorAll(".ar-cat").forEach(cb => { cb.checked = cats.includes(cb.value); });
@@ -829,6 +871,7 @@ async function saveAuditRule() {
     work_interval_minutes: Number(document.getElementById("ar_work_min").value || 0),
     off_interval_minutes: Number(document.getElementById("ar_off_min").value || 0),
     save_to_sent: document.getElementById("ar_save_sent").checked,
+    save_history: document.getElementById("ar_save_history").checked,
     email_to: document.getElementById("ar_to").value,
     email_cc: document.getElementById("ar_cc").value,
     email_bcc: document.getElementById("ar_bcc").value,
@@ -859,6 +902,7 @@ function openGraphActivityModal(id=null) {
   document.getElementById("ga_off_min").value = r ? (r.off_interval_minutes ?? 3) : 3;
   toggleScheduleFields("ga");
   document.getElementById("ga_save_sent").checked = r ? !!r.save_to_sent : false;
+  document.getElementById("ga_save_history").checked = r && r.save_history != null ? !!r.save_history : true;
   document.getElementById("ga_enabled").checked = r ? !!r.enabled : true;
   document.getElementById("ga_to").value = r ? r.email_to : "";
   document.getElementById("ga_cc").value = r ? r.email_cc : "";
@@ -886,6 +930,7 @@ async function saveGraphActivityRule() {
     work_interval_minutes: Number(document.getElementById("ga_work_min").value || 0),
     off_interval_minutes: Number(document.getElementById("ga_off_min").value || 0),
     save_to_sent: document.getElementById("ga_save_sent").checked,
+    save_history: document.getElementById("ga_save_history").checked,
     email_to: document.getElementById("ga_to").value,
     email_cc: document.getElementById("ga_cc").value,
     email_bcc: document.getElementById("ga_bcc").value,
@@ -914,6 +959,100 @@ async function logout() {
 }
 
 function closeModal(id) { document.getElementById(id).style.display = "none"; }
+
+function switchTab(tab) {
+  const isHist = tab === "history";
+  document.getElementById("view-rules").style.display = isHist ? "none" : "block";
+  document.getElementById("view-history").style.display = isHist ? "block" : "none";
+  document.getElementById("tabBtnRules").classList.toggle("active", !isHist);
+  document.getElementById("tabBtnHistory").classList.toggle("active", isHist);
+  if (isHist) loadHistory();
+}
+
+const RULE_TYPE_LABELS = {
+  "signin": "登入通知",
+  "audit": "敏感操作",
+  "graph_activity": "Graph API 活動"
+};
+
+function renderHistoryTable(ruleType, rows) {
+  if (!rows || !rows.length) return "<div class='hint'>無明細資料</div>";
+  if (ruleType === "signin") {
+    return `<table><thead><tr>
+      <th>時間 (UTC+8)</th><th>帳號 / 應用程式</th><th>類型</th><th>平台 / 目標客戶</th><th>來源 IP</th><th>地區</th><th>MFA</th><th>狀態</th>
+    </tr></thead><tbody>${rows.map(s => {
+      const appText = s.target_tenant ? `${esc(s.app || '-')} (目標: ${esc(s.target_tenant)})` : esc(s.app || '-');
+      return `<tr>
+        <td style="white-space:nowrap;">${esc(formatUtc8(s.time))}</td>
+        <td>${esc(s.actor || '-')}</td>
+        <td>${esc(s.subtype || '-')}</td>
+        <td>${appText}</td>
+        <td style="font-family:monospace;">${esc(s.ip || '-')}</td>
+        <td>${esc(s.location || '-')}</td>
+        <td>${esc(s.mfa_status || '-')}</td>
+        <td>${esc(s.status || '-')}</td>
+      </tr>`;
+    }).join("")}</tbody></table>`;
+  }
+  if (ruleType === "audit") {
+    return `<table><thead><tr>
+      <th>時間 (UTC+8)</th><th>操作動作</th><th>執行者</th><th>目標對象</th><th>結果</th><th>分類</th>
+    </tr></thead><tbody>${rows.map(s => `<tr>
+      <td style="white-space:nowrap;">${esc(formatUtc8(s.time))}</td>
+      <td><b>${esc(s.activity || '-')}</b></td>
+      <td>${esc(s.actor || '-')}</td>
+      <td>${esc(s.target || '-')}</td>
+      <td>${esc(s.result || '-')}</td>
+      <td>${esc((s.reasons || []).join(', '))}</td>
+    </tr>`).join("")}</tbody></table>`;
+  }
+  return `<table><thead><tr>
+    <th>時間 (UTC+8)</th><th>應用程式</th><th>來源 IP</th><th>操作 / 路徑</th><th>狀態碼</th><th>異常原因</th>
+  </tr></thead><tbody>${rows.map(s => `<tr>
+    <td style="white-space:nowrap;">${esc(formatUtc8(s.time))}</td>
+    <td>${esc(s.app_name || s.app_id || '-')}</td>
+    <td style="font-family:monospace;">${esc(s.ip || '-')}</td>
+    <td>${esc(s.method || '')} ${esc(s.uri || s.detail || '-')}</td>
+    <td>${esc(s.status_code ?? '-')}</td>
+    <td>${esc((s.reasons || []).join(', '))}</td>
+  </tr>`).join("")}</tbody></table>`;
+}
+
+async function loadHistory() {
+  const rtype = document.getElementById("histFilterType").value;
+  const days = (STATE && STATE.history_retention_days) || 30;
+  document.getElementById("histRetentionHint").textContent =
+    `顯示已實際發送的通知記錄（僅保留純表格明細，系統保留最近 ${days} 天）。`;
+  const qs = rtype ? `?limit=50&rule_type=${encodeURIComponent(rtype)}` : "?limit=50";
+  const data = await api(`/api/history${qs}`);
+  if (!data) return;
+  const listEl = document.getElementById("histList");
+  if (!data.items || !data.items.length) {
+    listEl.innerHTML = `<div style="color:var(--muted);padding:20px 0;text-align:center;">目前尚無發送歷史記錄</div>`;
+    return;
+  }
+  listEl.innerHTML = data.items.map(item => {
+    const sentStr = formatUtc8(new Date(item.sent_at_epoch * 1000).toISOString());
+    const typeLabel = RULE_TYPE_LABELS[item.rule_type] || item.rule_type;
+    const rcptParts = [];
+    if (item.email_to) rcptParts.push(`To: ${esc(item.email_to)}`);
+    if (item.email_cc) rcptParts.push(`CC: ${esc(item.email_cc)}`);
+    if (item.email_bcc) rcptParts.push(`BCC: ${esc(item.email_bcc)}`);
+    if (item.telegram_chats) rcptParts.push(`TG: ${esc(item.telegram_chats)}`);
+    return `<div class="hist-item">
+      <div class="hist-meta">
+        <div>
+          <span class="badge badge-ok">${esc(typeLabel)}</span>
+          <b style="margin-left:6px;">${esc(item.rule_name)}</b>
+          <span style="color:var(--muted);margin-left:8px;">(${item.event_count} 筆 / ${esc(item.channels)})</span>
+        </div>
+        <div style="color:var(--muted);">發送時間: ${esc(sentStr)} (UTC+8)</div>
+      </div>
+      <div class="hist-rcpt">收件者: ${rcptParts.join(" ｜ ") || "-"}</div>
+      <div style="overflow-x:auto;">${renderHistoryTable(item.rule_type, item.rows)}</div>
+    </div>`;
+  }).join("");
+}
 
 loadState();
 setInterval(loadState, 30000);

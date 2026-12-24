@@ -78,6 +78,7 @@ class SigninRulePayload(BaseModel):
     work_interval_minutes: int = 30
     off_interval_minutes: int = 3
     save_to_sent: bool = False
+    save_history: bool = True
     email_to: str = ""
     email_cc: str = ""
     email_bcc: str = ""
@@ -95,6 +96,7 @@ class AuditRulePayload(BaseModel):
     work_interval_minutes: int = 30
     off_interval_minutes: int = 3
     save_to_sent: bool = False
+    save_history: bool = True
     email_to: str = ""
     email_cc: str = ""
     email_bcc: str = ""
@@ -117,6 +119,7 @@ class GraphActivityRulePayload(BaseModel):
     work_interval_minutes: int = 30
     off_interval_minutes: int = 3
     save_to_sent: bool = False
+    save_history: bool = True
     email_to: str = ""
     email_cc: str = ""
     email_bcc: str = ""
@@ -219,7 +222,20 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
             "poll_interval_seconds": settings.poll_interval_seconds,
             "lookback_minutes": settings.lookback_minutes,
             "retention_hours": settings.retention_hours,
+            "history_retention_days": settings.history_retention_days,
         }
+
+    @admin_router.get("/api/history")
+    async def get_history(
+        request: Request,
+        limit: int = 50,
+        offset: int = 0,
+        rule_type: str = "",
+    ) -> Dict[str, Any]:
+        _require_auth(request)
+        return db.list_notification_history(
+            limit=limit, offset=offset, rule_type=rule_type
+        )
 
     @admin_router.post("/api/settings")
     async def save_settings(request: Request, payload: SettingsPayload) -> Dict[str, bool]:
